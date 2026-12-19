@@ -183,10 +183,10 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             configureWebSettings(settings)
-            CookieManager.getInstance().apply {
-                setAcceptCookie(true)
-                setAcceptThirdPartyCookies(this@apply, true)
-            }
+            val cookieManager = CookieManager.getInstance()
+cookieManager.setAcceptCookie(true)
+cookieManager.setAcceptThirdPartyCookies(this, true)
+
             addJavascriptInterface(Bridge(), "MochiBridge")
             webViewClient = buildWebClient()
             webChromeClient = buildChromeClient()
