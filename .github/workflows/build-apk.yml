@@ -1,0 +1,47 @@
+name: Build MochiTube APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          cp app/build/outputs/apk/debug/app-debug.apk MochiTube.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" MochiTube.apk --clobber
+          else
+            gh release create "$TAG" MochiTube.apk \
+              --target "${{ github.sha }}" \
+              --title "MochiTube $TAG" \
+              --notes "MochiTube v2 - Logo mới và giao diện chuẩn App." \
+              --latest
+          fi
