@@ -1,16 +1,9 @@
 # MochiTube (Android)
 
-Ứng dụng Android gọn nhẹ để xem YouTube không quảng cáo, hỗ trợ phát nền khi tắt màn hình và Hình trong hình (PiP).
+Ứng dụng Android xem YouTube không quảng cáo với giao diện tối ưu như app di động gốc, logo MochiTube thiết kế riêng và tự động cập nhật ngay trong app.
 
-## Tính năng đã tích hợp
-- **Chặn quảng cáo 2 lớp:** Chặn tên miền quảng cáo ở tầng mạng + tự động ẩn banner và bỏ qua video quảng cáo.
-- **Phát nền khi tắt màn hình:** Dùng `BackgroundWebView` kết hợp `Foreground Service` giúp nhạc không bị dừng khi khóa máy hoặc chuyển app.
-- **Hình trong hình (Picture-in-Picture):** Tự thu nhỏ video khi bấm nút Home (Android 8+).
-- **Hỗ trợ Toàn màn hình (Fullscreen)** mượt mà.
-- **Tự động build file `.apk` trên GitHub Actions:** Không cần cài Android Studio hay máy tính.
-
-## Cách build ra file `.apk` bằng GitHub (làm trực tiếp trên điện thoại)
-1. Tạo một repository mới trên GitHub có sẵn file `README.md`.
-2. Đưa toàn bộ mã nguồn lên nhánh `main` và tạo workflow `.github/workflows/build-apk.yml`.
-3. Vào tab **Actions** -> chờ workflow **Build MochiTube APK** chạy xong (dấu tích xanh).
-4. Kéo xuống mục **Artifacts** -> tải **`MochiTube-APK`**, giải nén lấy `app-debug.apk` và cài lên máy Android.
+## Tính năng nổi bật
+- **Logo MochiTube thiết kế mới:** Biểu tượng bánh Mochi + lá matcha + nút Play nổi bật chuẩn Adaptive Icon.
+- **Giao diện chuẩn App điện thoại:** Xóa bỏ hoàn toàn thanh tiêu đề web & nút "Mở ứng dụng", ghim video sát mép trên khi xem, tích hợp thanh tiêu đề MochiTube, thanh tìm kiếm nhanh, kéo xuống làm mới (Pull-to-Refresh) và thanh điều hướng 4 tab dưới đáy.
+- **Cài đặt tùy biến trực tiếp trong app:** Bật/tắt chặn quảng cáo, ẩn Shorts ở Trang chủ, chế độ đen tuyền AMOLED và kiểm tra cập nhật thủ công.
+- **Chặn quảng cáo 2 lớp, phát nền tắt màn hình, Hình trong hình (PiP) và tự động cập nhật.**

@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val buildRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.mochitube.player"
     compileSdk = 34
@@ -11,8 +13,24 @@ android {
         applicationId = "com.mochitube.player"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = buildRunNumber
+        versionName = "1.0.$buildRunNumber"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            val ks = file("mochitube.jks")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "mochitube_pass"
+                keyAlias = "mochitube"
+                keyPassword = "mochitube_pass"
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -39,4 +57,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 }

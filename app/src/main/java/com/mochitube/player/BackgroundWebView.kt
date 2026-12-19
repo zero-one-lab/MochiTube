@@ -5,10 +5,6 @@ import android.util.AttributeSet
 import android.view.View
 import android.webkit.WebView
 
-/**
- * Custom WebView that keeps reporting VISIBLE to the page so YouTube
- * continues playing audio when the screen turns off or user switches apps.
- */
 class BackgroundWebView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
