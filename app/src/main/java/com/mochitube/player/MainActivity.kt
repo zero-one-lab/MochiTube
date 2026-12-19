@@ -2,24 +2,34 @@ package com.mochitube.player
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -32,7 +42,10 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -42,141 +55,247 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.ByteArrayInputStream
+import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var rootContainer: FrameLayout
-    private lateinit var contentContainer: LinearLayout
-    private lateinit var topBarContainer: FrameLayout
-    private lateinit var normalTopBar: LinearLayout
-    private lateinit var searchTopBar: LinearLayout
-    private lateinit var searchInput: EditText
-    private lateinit var swipeRefresh: SwipeRefreshLayout
-    private lateinit var webView: BackgroundWebView
-    private lateinit var bottomNavContainer: LinearLayout
-    private lateinit var bottomNavDivider: View
+    companion object {
+        private const val CODE_NOTIF = 100
+        private const val CODE_MIC = 101
+        private const val PIP_PLAY_PAUSE_ACTION = "com.mochitube.player.PIP_PLAY_PAUSE"
+    }
 
-    private data class NavTabViews(
-        val container: LinearLayout,
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var shellColumn: LinearLayout
+    private lateinit var headerFrame: FrameLayout
+    private lateinit var defaultHeader: LinearLayout
+    private lateinit var searchHeader: LinearLayout
+    private lateinit var queryBox: EditText
+    private lateinit var pullRefresh: SwipeRefreshLayout
+    private lateinit var playerWebView: BackgroundWebView
+    private lateinit var navDivider: View
+    private lateinit var bottomBar: LinearLayout
+
+    private data class TabItem(
+        val box: LinearLayout,
         val icon: ImageView,
-        val label: TextView,
-        val url: String
+        val title: TextView,
+        val isShorts: Boolean
     )
 
-    private val navTabs = mutableListOf<NavTabViews>()
-    private var currentUrl: String = "https://m.youtube.com/"
+    private val tabs = mutableListOf<TabItem>()
+    private var activeUrl = "https://m.youtube.com/"
+    private var lastBrowseUrl = "https://m.youtube.com/"
+    private var fullScreenView: View? = null
+    private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var waitingMicRequest: PermissionRequest? = null
+    private var pipPaused = false
 
-    private var customView: View? = null
-    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private var draggingVideo = false
 
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
+    private val speechLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val text = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!text.isNullOrBlank()) {
+                queryBox.setText(text)
+                runSearch(text)
+            }
+        }
+    }
 
-    private fun bgColor(): Int =
+    private val pipControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != PIP_PLAY_PAUSE_ACTION) return
+            pipPaused = !pipPaused
+            playerWebView.evaluateJavascript(
+                "(function(){window.__mochiPipManualPause=$pipPaused;var v=document.querySelector('video');if(v){$pipPaused?v.pause():v.play().catch(function(){});}})();",
+                null
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { setPictureInPictureParams(makePipParams()) }
+            }
+        }
+    }
+
+    private fun dp(n: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), resources.displayMetrics).toInt()
+
+    private fun themeBg(): Int =
         Color.parseColor(if (AppPrefs.isOledBlack(this)) "#000000" else "#0F0F0F")
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private fun isInPip(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+
+    private fun isWatchPage(): Boolean =
+        (playerWebView.url ?: activeUrl).contains("/watch")
+
+    private fun isShortsPage(): Boolean =
+        (playerWebView.url ?: activeUrl).contains("/shorts")
+
+    private fun isMediaPage(): Boolean = isWatchPage() || isShortsPage()
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        askNotificationPermission()
 
-        requestNotificationPermissionIfNeeded()
+        ContextCompat.registerReceiver(
+            this,
+            pipControlReceiver,
+            IntentFilter(PIP_PLAY_PAUSE_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
-        rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(bgColor())
+        rootFrame = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
 
-        contentContainer = LinearLayout(this).apply {
+        shellColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgColor())
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        topBarContainer = buildTopBar()
-        bottomNavDivider = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(1)
-            )
-            setBackgroundColor(Color.parseColor("#222222"))
+        headerFrame = createHeader()
+        navDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+            setBackgroundColor(Color.parseColor("#242424"))
         }
-        bottomNavContainer = buildBottomNav()
+        bottomBar = createBottomBar()
 
-        webView = BackgroundWebView(this).apply {
-            setBackgroundColor(bgColor())
+        playerWebView = BackgroundWebView(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setupWebSettings(settings)
-
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.setAcceptCookie(true)
-            cookieManager.setAcceptThirdPartyCookies(this, true)
-
-            addJavascriptInterface(MochiJsBridge(), "MochiBridge")
-            webViewClient = createAdBlockWebViewClient()
-            webChromeClient = createFullscreenWebChromeClient()
+            configureWebSettings(settings)
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(this@apply, true)
+            }
+            addJavascriptInterface(Bridge(), "MochiBridge")
+            webViewClient = buildWebClient()
+            webChromeClient = buildChromeClient()
+            setOnTouchListener { v, ev -> handleVideoSwipeDown(v, ev) }
         }
 
-        swipeRefresh = SwipeRefreshLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
+        pullRefresh = SwipeRefreshLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             setColorSchemeColors(Color.parseColor("#FF3B6B"))
             setProgressBackgroundColorSchemeColor(Color.parseColor("#222222"))
             setOnRefreshListener {
-                webView.reload()
+                playerWebView.reload()
                 postDelayed({ isRefreshing = false }, 1200)
             }
             setOnChildScrollUpCallback { _, _ ->
-                webView.scrollY > 0 || isInShorts() || customView != null
+                playerWebView.scrollY > 0 || isMediaPage() || fullScreenView != null
             }
-            addView(webView)
+            addView(playerWebView)
         }
 
-        contentContainer.addView(topBarContainer)
-        contentContainer.addView(swipeRefresh)
-        contentContainer.addView(bottomNavDivider)
-        contentContainer.addView(bottomNavContainer)
+        shellColumn.addView(headerFrame)
+        shellColumn.addView(pullRefresh)
+        shellColumn.addView(navDivider)
+        shellColumn.addView(bottomBar)
+        rootFrame.addView(shellColumn)
+        setContentView(rootFrame)
 
-        rootContainer.addView(contentContainer)
-        setContentView(rootContainer)
-
-        applyThemeColors()
-        setupBackNavigation()
-        highlightTab(0)
+        refreshThemeColors()
+        refreshShortsTabVisibility()
+        selectTab(0)
+        setupBackButton()
 
         if (savedInstanceState == null) {
-            webView.loadUrl("https://m.youtube.com/")
+            playerWebView.loadUrl("https://m.youtube.com/")
             UpdateChecker.checkForUpdate(this, manual = false)
         } else {
-            webView.restoreState(savedInstanceState)
+            playerWebView.restoreState(savedInstanceState)
         }
     }
 
-    private fun buildTopBar(): FrameLayout {
-        val wrapper = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(52)
-            )
-            setBackgroundColor(bgColor())
+    private fun handleVideoSwipeDown(view: View, ev: MotionEvent): Boolean {
+        if (!isWatchPage() || fullScreenView != null || isInPip()) {
+            draggingVideo = false
+            return false
+        }
+        val playerBottom = minOf(view.width * 9f / 16f, view.height * 0.45f)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                draggingVideo = ev.y >= 0f && ev.y <= (playerBottom - dp(34))
+                touchStartX = ev.x
+                touchStartY = ev.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (draggingVideo) {
+                    val dx = abs(ev.x - touchStartX)
+                    val dy = ev.y - touchStartY
+                    if (dy > dp(18) && dy > dx * 1.35f) {
+                        view.translationY = ((dy - dp(18)) * 0.45f).coerceAtMost(dp(96).toFloat())
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (draggingVideo) {
+                    val dx = abs(ev.x - touchStartX)
+                    val dy = ev.y - touchStartY
+                    draggingVideo = false
+                    view.animate().translationY(0f).setDuration(140).start()
+                    if (dy > dp(70) && dy > dx * 1.35f) {
+                        exitVideoToBrowse()
+                    }
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                draggingVideo = false
+                view.animate().translationY(0f).setDuration(140).start()
+            }
+        }
+        return false
+    }
+
+    private fun exitVideoToBrowse() {
+        val list = playerWebView.copyBackForwardList()
+        var targetOffset = 0
+        for (i in list.currentIndex - 1 downTo 0) {
+            val itemUrl = list.getItemAtIndex(i).url ?: continue
+            if (!itemUrl.contains("/watch") && !itemUrl.contains("/shorts")) {
+                targetOffset = i - list.currentIndex
+                break
+            }
+        }
+        if (targetOffset < 0) {
+            playerWebView.goBackOrForward(targetOffset)
+        } else {
+            playerWebView.loadUrl(lastBrowseUrl)
+        }
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun brandLogoDrawable(): Int {
+        val custom = resources.getIdentifier("ic_mochi_brand", "drawable", packageName)
+        return if (custom != 0) custom else R.drawable.ic_mochi_logo
+    }
+
+    private fun createHeader(): FrameLayout {
+        val box = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
         }
 
-        normalTopBar = LinearLayout(this).apply {
+        defaultHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, dp(6), 0)
@@ -186,70 +305,54 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val brandRow = LinearLayout(this).apply {
+        val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setOnClickListener {
-                highlightTab(0)
-                webView.loadUrl("https://m.youtube.com/")
+                selectTab(0)
+                playerWebView.loadUrl("https://m.youtube.com/")
             }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(brandLogoDrawable())
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "MochiTube"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(dp(8), 0, 0, 0)
+            })
         }
 
-        val logoView = ImageView(this).apply {
-            setImageResource(R.drawable.ic_mochi_logo)
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-        }
+        val micTop = iconBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói") { launchVoiceInput() }
+            .apply { setColorFilter(Color.WHITE) }
 
-        val titleView = TextView(this).apply {
-            text = "MochiTube"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setPadding(dp(8), 0, 0, 0)
-            letterSpacing = -0.02f
-        }
+        defaultHeader.addView(brand)
+        defaultHeader.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        defaultHeader.addView(iconBtn(R.drawable.ic_search, "Tìm kiếm") { showSearchBar() })
+        defaultHeader.addView(micTop)
+        defaultHeader.addView(iconBtn(R.drawable.ic_settings, "Cài đặt") { openSettings() })
 
-        brandRow.addView(logoView)
-        brandRow.addView(titleView)
-
-        val spacer = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        }
-
-        val searchBtn = createIconButton(R.drawable.ic_search, "Tìm kiếm") {
-            openSearchMode()
-        }
-
-        val settingsBtn = createIconButton(R.drawable.ic_settings, "Cài đặt") {
-            showSettingsDialog()
-        }
-
-        normalTopBar.addView(brandRow)
-        normalTopBar.addView(spacer)
-        normalTopBar.addView(searchBtn)
-        normalTopBar.addView(settingsBtn)
-
-        searchTopBar = LinearLayout(this).apply {
+        searchHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            setPadding(dp(4), 0, dp(8), 0)
+            setPadding(dp(4), 0, dp(6), 0)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        val backBtn = createIconButton(R.drawable.ic_arrow_back, "Quay lại") {
-            closeSearchMode()
-        }
-
-        searchInput = EditText(this).apply {
+        queryBox = EditText(this).apply {
             hint = "Tìm kiếm trên MochiTube..."
             setHintTextColor(Color.parseColor("#999999"))
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setSingleLine(true)
+            isFocusable = true
+            isFocusableInTouchMode = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setBackgroundResource(R.drawable.bg_search_input)
             setPadding(dp(16), dp(8), dp(16), dp(8))
@@ -257,150 +360,170 @@ class MainActivity : AppCompatActivity() {
                 marginStart = dp(4)
                 marginEnd = dp(4)
             }
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                    performSearch(text.toString())
+            setOnEditorActionListener { _, id, _ ->
+                if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_DONE) {
+                    runSearch(text.toString())
                     true
-                } else {
-                    false
-                }
+                } else false
+            }
+            setOnKeyListener { _, code, ev ->
+                if (code == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_UP) {
+                    runSearch(text.toString())
+                    true
+                } else false
             }
         }
 
-        val clearBtn = createIconButton(R.drawable.ic_close, "Xóa") {
-            if (searchInput.text.isNotEmpty()) {
-                searchInput.setText("")
-            } else {
-                closeSearchMode()
-            }
-        }
+        val micSearch = iconBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói") { launchVoiceInput() }
+            .apply { setColorFilter(Color.WHITE) }
 
-        searchTopBar.addView(backBtn)
-        searchTopBar.addView(searchInput)
-        searchTopBar.addView(clearBtn)
+        searchHeader.addView(iconBtn(R.drawable.ic_arrow_back, "Quay lại") { hideSearchBar() })
+        searchHeader.addView(queryBox)
+        searchHeader.addView(micSearch)
+        searchHeader.addView(iconBtn(R.drawable.ic_close, "Xóa") {
+            if (queryBox.text.isNotEmpty()) {
+                queryBox.setText("")
+                queryBox.requestFocus()
+            } else hideSearchBar()
+        })
 
-        wrapper.addView(normalTopBar)
-        wrapper.addView(searchTopBar)
-        return wrapper
+        box.addView(defaultHeader)
+        box.addView(searchHeader)
+        return box
     }
 
-    private fun createIconButton(iconRes: Int, desc: String, onClick: () -> Unit): ImageButton {
-        val outValue = TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+    private fun iconBtn(resId: Int, desc: String, onTap: () -> Unit): ImageButton {
+        val ripple = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
         return ImageButton(this).apply {
-            setImageResource(iconRes)
+            setImageResource(resId)
             contentDescription = desc
-            setBackgroundResource(outValue.resourceId)
+            setBackgroundResource(ripple.resourceId)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            setOnClickListener { onTap() }
         }
     }
 
-    private fun buildBottomNav(): LinearLayout {
-        val nav = LinearLayout(this).apply {
+    private fun createBottomBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(bgColor())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(56)
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(58))
         }
 
-        val items = listOf(
+        val specs = listOf(
             Triple("Trang chủ", R.drawable.ic_nav_home, "https://m.youtube.com/"),
             Triple("Shorts", R.drawable.ic_nav_shorts, "https://m.youtube.com/shorts"),
             Triple("Đăng ký", R.drawable.ic_nav_subs, "https://m.youtube.com/feed/subscriptions"),
             Triple("Bạn", R.drawable.ic_nav_library, "https://m.youtube.com/feed/library")
         )
 
-        navTabs.clear()
-        items.forEachIndexed { index, (title, iconRes, url) ->
-            val outValue = TypedValue()
-            theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+        tabs.clear()
+        specs.forEachIndexed { idx, (label, iconRes, targetUrl) ->
+            val ripple = TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
 
-            val tabLayout = LinearLayout(this).apply {
+            val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setBackgroundResource(outValue.resourceId)
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    1f
-                )
+                setBackgroundResource(ripple.resourceId)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             }
 
-            val iconView = ImageView(this).apply {
+            val iv = ImageView(this).apply {
                 setImageResource(iconRes)
-                layoutParams = LinearLayout.LayoutParams(dp(23), dp(23))
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
             }
 
-            val labelView = TextView(this).apply {
-                text = title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setPadding(0, dp(2), 0, 0)
+            val tv = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(3) }
             }
 
-            tabLayout.addView(iconView)
-            tabLayout.addView(labelView)
-
-            tabLayout.setOnClickListener {
-                closeSearchMode()
-                highlightTab(index)
-                webView.loadUrl(url)
+            cell.addView(iv)
+            cell.addView(tv)
+            cell.setOnClickListener {
+                hideSearchBar()
+                selectTab(idx)
+                playerWebView.loadUrl(targetUrl)
             }
 
-            navTabs.add(NavTabViews(tabLayout, iconView, labelView, url))
-            nav.addView(tabLayout)
+            tabs.add(TabItem(cell, iv, tv, isShorts = (idx == 1)))
+            bar.addView(cell)
         }
-
-        return nav
+        return bar
     }
 
-    private fun highlightTab(index: Int) {
-        val activeColor = Color.parseColor("#FF3B6B")
-        val inactiveColor = Color.parseColor("#AAAAAA")
-        navTabs.forEachIndexed { i, tab ->
-            val color = if (i == index) activeColor else inactiveColor
-            tab.icon.setColorFilter(color)
-            tab.label.setTextColor(color)
-            tab.label.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    private fun refreshShortsTabVisibility() {
+        val hide = AppPrefs.isHideShorts(this)
+        tabs.firstOrNull { it.isShorts }?.box?.visibility = if (hide) View.GONE else View.VISIBLE
+    }
+
+    private fun selectTab(activeIdx: Int) {
+        val activeCol = Color.parseColor("#FF3B6B")
+        val idleCol = Color.parseColor("#AAAAAA")
+        tabs.forEachIndexed { i, tab ->
+            val c = if (i == activeIdx) activeCol else idleCol
+            tab.icon.setColorFilter(c)
+            tab.title.setTextColor(c)
+            tab.title.typeface = if (i == activeIdx) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
     }
 
-    private fun openSearchMode() {
-        normalTopBar.visibility = View.GONE
-        searchTopBar.visibility = View.VISIBLE
-        searchInput.requestFocus()
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
-    }
-
-    private fun closeSearchMode() {
-        if (searchTopBar.visibility == View.VISIBLE) {
-            searchTopBar.visibility = View.GONE
-            normalTopBar.visibility = View.VISIBLE
+    private fun showSearchBar() {
+        defaultHeader.visibility = View.GONE
+        searchHeader.visibility = View.VISIBLE
+        queryBox.postDelayed({
+            queryBox.requestFocus()
+            WindowCompat.getInsetsController(window, queryBox).show(WindowInsetsCompat.Type.ime())
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+            imm.showSoftInput(queryBox, InputMethodManager.SHOW_IMPLICIT)
+        }, 100)
+    }
+
+    private fun hideSearchBar() {
+        if (searchHeader.visibility == View.VISIBLE) {
+            searchHeader.visibility = View.GONE
+            defaultHeader.visibility = View.VISIBLE
+            WindowCompat.getInsetsController(window, queryBox).hide(WindowInsetsCompat.Type.ime())
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(queryBox.windowToken, 0)
         }
     }
 
-    private fun performSearch(rawQuery: String) {
-        val query = rawQuery.trim()
-        if (query.isEmpty()) return
-        closeSearchMode()
-        val encoded = Uri.encode(query)
-        webView.loadUrl("https://m.youtube.com/results?search_query=$encoded")
+    private fun launchVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Nói nội dung cần tìm...")
+        }
+        runCatching { speechLauncher.launch(intent) }.onFailure {
+            Toast.makeText(this, "Máy chưa bật dịch vụ giọng nói Google.", Toast.LENGTH_SHORT).show()
+        }
     }
 
-    private fun showSettingsDialog() {
-        val options = arrayOf(
+    private fun runSearch(raw: String) {
+        val q = raw.trim()
+        if (q.isEmpty()) return
+        hideSearchBar()
+        playerWebView.loadUrl("https://m.youtube.com/results?search_query=${Uri.encode(q)}")
+    }
+
+    private fun openSettings() {
+        val labels = arrayOf(
             "Chặn quảng cáo",
-            "Ẩn YouTube Shorts ở Trang chủ",
+            "Ẩn YouTube Shorts (cả tab dưới & Trang chủ)",
             "Nền đen tuyền AMOLED (#000000)"
         )
-        val checked = booleanArrayOf(
+        val states = booleanArrayOf(
             AppPrefs.isAdBlockEnabled(this),
             AppPrefs.isHideShorts(this),
             AppPrefs.isOledBlack(this)
@@ -408,16 +531,20 @@ class MainActivity : AppCompatActivity() {
 
         AlertDialog.Builder(this)
             .setTitle("Cài đặt MochiTube (v${BuildConfig.VERSION_NAME})")
-            .setMultiChoiceItems(options, checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
+            .setMultiChoiceItems(labels, states) { _, idx, isChecked -> states[idx] = isChecked }
             .setPositiveButton("Áp dụng") { _, _ ->
-                AppPrefs.setAdBlockEnabled(this, checked[0])
-                AppPrefs.setHideShorts(this, checked[1])
-                AppPrefs.setOledBlack(this, checked[2])
-                applyThemeColors()
-                injectScripts(webView)
-                webView.reload()
+                AppPrefs.setAdBlockEnabled(this, states[0])
+                AppPrefs.setHideShorts(this, states[1])
+                AppPrefs.setOledBlack(this, states[2])
+                refreshThemeColors()
+                refreshShortsTabVisibility()
+                if (states[1] && isShortsPage()) {
+                    selectTab(0)
+                    playerWebView.loadUrl("https://m.youtube.com/")
+                } else {
+                    applyAllScripts(playerWebView)
+                    playerWebView.reload()
+                }
             }
             .setNeutralButton("Kiểm tra cập nhật") { _, _ ->
                 UpdateChecker.checkForUpdate(this, manual = true)
@@ -426,296 +553,351 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun applyThemeColors() {
-        val color = bgColor()
-        window.statusBarColor = color
-        window.navigationBarColor = color
-        rootContainer.setBackgroundColor(color)
-        contentContainer.setBackgroundColor(color)
-        topBarContainer.setBackgroundColor(color)
-        bottomNavContainer.setBackgroundColor(color)
-        webView.setBackgroundColor(color)
+    private fun refreshThemeColors() {
+        val bg = themeBg()
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        rootFrame.setBackgroundColor(bg)
+        shellColumn.setBackgroundColor(bg)
+        headerFrame.setBackgroundColor(bg)
+        bottomBar.setBackgroundColor(bg)
+        playerWebView.setBackgroundColor(bg)
     }
 
-    private fun updateChromeForUrl(url: String) {
-        currentUrl = url
-        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-        if (inPip || customView != null) {
-            topBarContainer.visibility = View.GONE
-            bottomNavDivider.visibility = View.GONE
-            bottomNavContainer.visibility = View.GONE
+    private fun syncChrome(url: String) {
+        activeUrl = url
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { setPictureInPictureParams(makePipParams()) }
+        }
+
+        if (isInPip() || fullScreenView != null) {
+            setBarsVisible(top = false, bottom = false)
             return
         }
 
-        val isGoogleAuth = url.contains("accounts.google.com") || url.contains("accounts.youtube.com")
+        val isAuth = url.contains("accounts.google.com") || url.contains("accounts.youtube.com")
         val isWatch = url.contains("/watch")
         val isShorts = url.contains("/shorts")
 
+        if (isShorts && AppPrefs.isHideShorts(this)) {
+            playerWebView.loadUrl("https://m.youtube.com/")
+            return
+        }
+
         when {
-            isGoogleAuth -> {
-                topBarContainer.visibility = View.GONE
-                bottomNavDivider.visibility = View.GONE
-                bottomNavContainer.visibility = View.GONE
-            }
-            isWatch -> {
-                closeSearchMode()
-                topBarContainer.visibility = View.GONE
-                bottomNavDivider.visibility = View.GONE
-                bottomNavContainer.visibility = View.GONE
+            isAuth || isWatch -> {
+                hideSearchBar()
+                setBarsVisible(top = false, bottom = false)
             }
             isShorts -> {
-                closeSearchMode()
-                topBarContainer.visibility = View.GONE
-                bottomNavDivider.visibility = View.VISIBLE
-                bottomNavContainer.visibility = View.VISIBLE
-                highlightTab(1)
+                hideSearchBar()
+                setBarsVisible(top = false, bottom = true)
+                selectTab(1)
             }
             else -> {
-                topBarContainer.visibility = View.VISIBLE
-                bottomNavDivider.visibility = View.VISIBLE
-                bottomNavContainer.visibility = View.VISIBLE
+                if (url.contains("youtube.com")) lastBrowseUrl = url
+                setBarsVisible(top = true, bottom = true)
                 when {
-                    url.contains("/feed/subscriptions") -> highlightTab(2)
-                    url.contains("/feed/library") || url.contains("/feed/you") -> highlightTab(3)
-                    else -> highlightTab(0)
+                    url.contains("/feed/subscriptions") -> selectTab(2)
+                    url.contains("/feed/library") || url.contains("/feed/you") -> selectTab(3)
+                    else -> selectTab(0)
                 }
             }
         }
     }
 
-    private inner class MochiJsBridge {
+    private fun setBarsVisible(top: Boolean, bottom: Boolean) {
+        headerFrame.visibility = if (top) View.VISIBLE else View.GONE
+        navDivider.visibility = if (bottom) View.VISIBLE else View.GONE
+        bottomBar.visibility = if (bottom) View.VISIBLE else View.GONE
+    }
+
+    private fun setPipVideoOnly(active: Boolean) {
+        pullRefresh.isEnabled = !active
+        if (active) playerWebView.scrollTo(0, 0)
+        val js = if (active) {
+            """
+            (function(){
+                window.scrollTo(0,0);
+                var s=document.getElementById('mochi-pip-css');
+                if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}
+                s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;width:100vw!important;height:100vh!important;}body *{visibility:hidden!important;}#player-container-id,.player-container,#movie_player,.html5-video-player,.html5-video-container,video{visibility:visible!important;position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;margin:0!important;padding:0!important;transform:none!important;background:#000!important;overflow:hidden!important;}video{object-fit:contain!important;opacity:1!important;display:block!important;z-index:2147483647!important;}.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar{display:none!important;opacity:0!important;}';
+                var v=document.querySelector('video');
+                if(v){
+                    v.style.setProperty('width','100vw','important');
+                    v.style.setProperty('height','100vh','important');
+                    v.style.setProperty('top','0px','important');
+                    v.style.setProperty('left','0px','important');
+                    if(v.paused && !window.__mochiPipManualPause){v.play().catch(function(){});}
+                }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function(){
+                window.__mochiPipManualPause=false;
+                var s=document.getElementById('mochi-pip-css');
+                if(s)s.remove();
+                var v=document.querySelector('video');
+                if(v){v.style.removeProperty('width');v.style.removeProperty('height');v.style.removeProperty('top');v.style.removeProperty('left');}
+                window.dispatchEvent(new Event('resize'));
+            })();
+            """.trimIndent()
+        }
+        playerWebView.evaluateJavascript(js, null)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun makePipParams(): PictureInPictureParams {
+        val pi = PendingIntent.getBroadcast(
+            this,
+            200,
+            Intent(PIP_PLAY_PAUSE_ACTION).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val icon = if (pipPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
+        val title = if (pipPaused) "Phát" else "Tạm dừng"
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(listOf(RemoteAction(Icon.createWithResource(this, icon), title, title, pi)))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(isMediaPage())
+        }
+        return builder.build()
+    }
+
+    private inner class Bridge {
         @JavascriptInterface
         fun onUrlChanged(url: String) {
-            if (url.startsWith("http://") || url.startsWith("https://")) {
-                runOnUiThread {
-                    updateChromeForUrl(url)
-                }
-            }
+            if (url.startsWith("http")) runOnUiThread { syncChrome(url) }
         }
     }
 
-    private fun injectScripts(view: WebView?) {
-        val url = view?.url ?: currentUrl
+    private fun applyAllScripts(view: WebView?) {
+        val url = view?.url ?: activeUrl
         if (!url.contains("youtube.com", ignoreCase = true)) return
-        val script = AdBlockScripts.buildInjectedJs(
-            adBlockEnabled = AppPrefs.isAdBlockEnabled(this),
-            hideShorts = AppPrefs.isHideShorts(this),
-            oledBlack = AppPrefs.isOledBlack(this)
+        val hideShorts = AppPrefs.isHideShorts(this)
+        view?.evaluateJavascript(
+            AdBlockScripts.buildInjectedJs(
+                adBlockEnabled = AppPrefs.isAdBlockEnabled(this),
+                hideShorts = hideShorts,
+                oledBlack = AppPrefs.isOledBlack(this)
+            ),
+            null
         )
-        view?.evaluateJavascript(script, null)
+        val shortsPatch = """
+            (function(){
+                window.__mochiHideShorts=$hideShorts;
+                var st=document.getElementById('mochi-shorts-v2');
+                if($hideShorts){
+                    if(!st){st=document.createElement('style');st.id='mochi-shorts-v2';(document.head||document.documentElement).appendChild(st);}
+                    st.textContent='ytm-reel-shelf-renderer,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,grid-shelf-view-model,ytm-rich-section-renderer:has(a[href*="/shorts/"]),ytm-item-section-renderer:has(ytm-reel-shelf-renderer){display:none!important;}';
+                }else if(st){st.remove();}
+                if(!window.__mochiShortsObserver){
+                    window.__mochiShortsObserver=true;
+                    var hideFn=function(){
+                        if(!window.__mochiHideShorts)return;
+                        document.querySelectorAll('a[href*="/shorts/"]').forEach(function(a){
+                            var box=a.closest('ytm-reel-shelf-renderer,ytm-rich-section-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2');
+                            if(box)box.style.display='none';
+                        });
+                    };
+                    new MutationObserver(hideFn).observe(document.documentElement,{childList:true,subtree:true});
+                    hideFn();
+                }
+            })();
+        """.trimIndent()
+        view?.evaluateJavascript(shortsPatch, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebSettings(settings: WebSettings) {
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        settings.loadWithOverviewMode = true
-        settings.useWideViewPort = true
-        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+    private fun configureWebSettings(s: WebSettings) {
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.loadWithOverviewMode = true
+        s.useWideViewPort = true
+        s.userAgentString = s.userAgentString.replace("; wv", "")
     }
 
-    private fun createAdBlockWebViewClient(): WebViewClient {
-        return object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean {
-                val uri = request?.url ?: return false
-                val scheme = uri.scheme?.lowercase() ?: ""
-                if (scheme == "intent" || scheme == "vnd.youtube") {
-                    return true
-                }
-                return false
-            }
+    private fun buildWebClient(): WebViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+            val scheme = req?.url?.scheme?.lowercase() ?: ""
+            return scheme == "intent" || scheme == "vnd.youtube"
+        }
 
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): WebResourceResponse? {
-                val url = request?.url?.toString() ?: return null
-                if (AppPrefs.isAdBlockEnabled(this@MainActivity) && AdBlockScripts.isAdUrl(url)) {
-                    return WebResourceResponse(
-                        "text/plain",
-                        "utf-8",
-                        ByteArrayInputStream(ByteArray(0))
-                    )
-                }
-                return super.shouldInterceptRequest(view, request)
+        override fun shouldInterceptRequest(view: WebView?, req: WebResourceRequest?): WebResourceResponse? {
+            val u = req?.url?.toString() ?: return null
+            if (AppPrefs.isAdBlockEnabled(this@MainActivity) && AdBlockScripts.isAdUrl(u)) {
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
+            return super.shouldInterceptRequest(view, req)
+        }
 
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                swipeRefresh.isRefreshing = false
-                if (!url.isNullOrBlank()) {
-                    updateChromeForUrl(url)
-                }
-                injectScripts(view)
-            }
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            pullRefresh.isRefreshing = false
+            if (!url.isNullOrBlank()) syncChrome(url)
+            applyAllScripts(view)
+        }
 
-            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                super.doUpdateVisitedHistory(view, url, isReload)
-                if (!url.isNullOrBlank()) {
-                    updateChromeForUrl(url)
-                }
-                injectScripts(view)
-            }
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            if (!url.isNullOrBlank()) syncChrome(url)
+            applyAllScripts(view)
         }
     }
 
-    private fun createFullscreenWebChromeClient(): WebChromeClient {
-        return object : WebChromeClient() {
-            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                if (customView != null) {
-                    callback?.onCustomViewHidden()
-                    return
+    private fun buildChromeClient(): WebChromeClient = object : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest?) {
+            runOnUiThread {
+                val req = request ?: return@runOnUiThread
+                val needsMic = req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                if (needsMic && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    waitingMicRequest = req
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), CODE_MIC)
+                } else {
+                    req.grant(req.resources)
                 }
-                customView = view
-                customViewCallback = callback
+            }
+        }
 
-                contentContainer.visibility = View.GONE
-                rootContainer.addView(
-                    customView,
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT
-                    )
+        override fun onShowCustomView(view: View?, cb: CustomViewCallback?) {
+            if (fullScreenView != null) {
+                cb?.onCustomViewHidden()
+                return
+            }
+            fullScreenView = view
+            fullScreenCallback = cb
+            shellColumn.visibility = View.GONE
+            rootFrame.addView(
+                fullScreenView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
                 )
-                setSystemBarsVisible(false)
+            )
+            toggleSystemBars(false)
+        }
+
+        override fun onHideCustomView() = leaveFullscreen()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        if (code == CODE_MIC) {
+            val req = waitingMicRequest
+            waitingMicRequest = null
+            if (req != null) {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) req.grant(req.resources)
+                else req.deny()
             }
-
-            override fun onHideCustomView() {
-                exitFullscreen()
-            }
         }
     }
 
-    private fun exitFullscreen() {
-        customView?.let {
-            rootContainer.removeView(it)
-            customView = null
-        }
-        customViewCallback?.onCustomViewHidden()
-        customViewCallback = null
-        contentContainer.visibility = View.VISIBLE
-        setSystemBarsVisible(true)
-        updateChromeForUrl(webView.url ?: currentUrl)
+    private fun leaveFullscreen() {
+        fullScreenView?.let { rootFrame.removeView(it) }
+        fullScreenView = null
+        fullScreenCallback?.onCustomViewHidden()
+        fullScreenCallback = null
+        shellColumn.visibility = View.VISIBLE
+        toggleSystemBars(true)
+        syncChrome(playerWebView.url ?: activeUrl)
     }
 
-    private fun setSystemBarsVisible(visible: Boolean) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (visible) {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        }
+    private fun toggleSystemBars(show: Boolean) {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (show) c.show(WindowInsetsCompat.Type.systemBars())
+        else c.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    private fun setupBackNavigation() {
+    private fun setupBackButton() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (customView != null) {
-                    exitFullscreen()
-                } else if (searchTopBar.visibility == View.VISIBLE) {
-                    closeSearchMode()
-                } else if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                when {
+                    fullScreenView != null -> leaveFullscreen()
+                    searchHeader.visibility == View.VISIBLE -> hideSearchBar()
+                    playerWebView.canGoBack() -> playerWebView.goBack()
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                 }
             }
         })
     }
 
-    private fun isInShorts(): Boolean {
-        val u = webView.url ?: currentUrl
-        return u.contains("/shorts")
-    }
-
-    private fun isWatchingVideo(): Boolean {
-        val u = webView.url ?: currentUrl
-        return u.contains("/watch") || u.contains("/shorts")
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        updateChromeForUrl(webView.url ?: currentUrl)
+    override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, cfg)
+        if (inPip) {
+            pipPaused = false
+            setBarsVisible(top = false, bottom = false)
+            playerWebView.onResume()
+            playerWebView.resumeTimers()
+            setPipVideoOnly(true)
+            playerWebView.postDelayed({ if (isInPip()) setPipVideoOnly(true) }, 250)
+        } else {
+            setPipVideoOnly(false)
+            syncChrome(playerWebView.url ?: activeUrl)
+        }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (isWatchingVideo()) {
-            startBackgroundService()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                try {
-                    enterPictureInPictureMode(params)
-                } catch (_: Exception) {
-                }
+        if (isMediaPage()) {
+            startBgService()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
+                setBarsVisible(top = false, bottom = false)
+                setPipVideoOnly(true)
+                runCatching { enterPictureInPictureMode(makePipParams()) }
+                    .onFailure { setPipVideoOnly(false) }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
-        stopBackgroundService()
+        playerWebView.onResume()
+        stopBgService()
         UpdateChecker.resumePendingInstallIfAllowed(this)
     }
 
     override fun onPause() {
         super.onPause()
-        if (isWatchingVideo() && !isFinishing) {
-            startBackgroundService()
-        }
+        if (isMediaPage() && !isFinishing) startBgService()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        playerWebView.saveState(outState)
     }
 
     override fun onDestroy() {
-        stopBackgroundService()
-        rootContainer.removeAllViews()
-        webView.destroy()
+        runCatching { unregisterReceiver(pipControlReceiver) }
+        stopBgService()
+        rootFrame.removeAllViews()
+        playerWebView.destroy()
         super.onDestroy()
     }
 
-    private fun startBackgroundService() {
-        val intent = Intent(this, BackgroundPlayService::class.java)
-        try {
-            ContextCompat.startForegroundService(this, intent)
-        } catch (_: Exception) {
+    private fun startBgService() {
+        runCatching {
+            ContextCompat.startForegroundService(this, Intent(this, BackgroundPlayService::class.java))
         }
     }
 
-    private fun stopBackgroundService() {
-        val intent = Intent(this, BackgroundPlayService::class.java)
-        stopService(intent)
+    private fun stopBgService() {
+        stopService(Intent(this, BackgroundPlayService::class.java))
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    100
-                )
-            }
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), CODE_NOTIF)
         }
     }
 }
