@@ -280,7 +280,7 @@ object UpdateChecker {
             AlertDialog.Builder(activity)
                 .setTitle("Cần cấp quyền cập nhật")
                 .setMessage(
-                    "Hãy bật mục "Cho phép từ nguồn này" cho MochiTube, sau đó bấm Quay lại để tiếp tục cài bản cập nhật."
+                    "Hãy bật mục 'Cho phép từ nguồn này' cho MochiTube, sau đó bấm Quay lại để tiếp tục cài bản cập nhật."
                 )
                 .setPositiveButton("Mở Cài đặt") { _, _ ->
                     val settingsIntent = Intent(
