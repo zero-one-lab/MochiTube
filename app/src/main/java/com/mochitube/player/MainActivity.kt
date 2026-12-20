@@ -98,6 +98,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var shellColumn: LinearLayout
+    private lateinit var browseContainer: FrameLayout
+    private lateinit var headerOverlay: LinearLayout
+    private lateinit var statusScrim: View
     private lateinit var headerFrame: FrameLayout
     private lateinit var headerDivider: View
     private lateinit var defaultHeader: LinearLayout
@@ -137,6 +140,8 @@ class MainActivity : AppCompatActivity() {
     private var currentTheme: AppTheme = AppPrefs.THEMES.first()
     private var currentMode: AppearanceMode = AppearanceMode.DARK
     private var selectedTabIdx = 0
+    private var sysTopPx = 0
+    private var headerScrollOffset = 0f
     private var activeBrowseUrl = "https://m.youtube.com/"
     private var lastBrowseUrl = "https://m.youtube.com/"
     private var lastBrowseInjectedUrl = ""
@@ -280,6 +285,28 @@ class MainActivity : AppCompatActivity() {
     private fun hasActiveVideo(): Boolean = playerState != PlayerState.HIDDEN
     private fun fullLp(): FrameLayout.LayoutParams =
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    private fun expandedPlayerLp(): FrameLayout.LayoutParams =
+        fullLp().apply { topMargin = if (isInPip() || fullScreenView != null) 0 else sysTopPx }
+
+    private fun browseTopPadDp(): Int {
+        if (headerOverlay.visibility != View.VISIBLE) return 0
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        return ((sysTopPx / density) + 59f).roundToInt()
+    }
+
+    private fun syncBrowseTopPaddingJs() {
+        val pad = browseTopPadDp()
+        browseWebView.evaluateJavascript(
+            "document.documentElement.style.setProperty('--mochi-browse-top-pad','${pad}px');",
+            null
+        )
+    }
+
+    private fun resetHeaderScroll() {
+        headerScrollOffset = 0f
+        headerOverlay.translationY = 0f
+        statusScrim.alpha = 0f
+    }
 
     private fun videoIdFromUrl(url: String): String? =
         runCatching { Uri.parse(url).getQueryParameter("v") }.getOrNull()
@@ -340,6 +367,20 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(Bridge(isPlayer = false), "MochiBridge")
             webViewClient = buildBrowseWebClient()
             webChromeClient = buildChromeClient(isPlayer = false)
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                if (headerOverlay.visibility != View.VISIBLE || searchHeader.visibility == View.VISIBLE || isShortsPage()) {
+                    return@setOnScrollChangeListener
+                }
+                val hideMax = headerOverlay.height.toFloat().coerceAtLeast((sysTopPx + dp(59)).toFloat())
+                if (scrollY <= dp(6)) {
+                    headerScrollOffset = 0f
+                } else {
+                    val dy = (scrollY - oldScrollY).toFloat()
+                    headerScrollOffset = (headerScrollOffset + dy).coerceIn(0f, hideMax)
+                }
+                headerOverlay.translationY = -headerScrollOffset
+                statusScrim.alpha = (headerScrollOffset / hideMax.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            }
         }
 
         playerWebView = BackgroundWebView(this).apply {
@@ -408,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         syncYoutubeThemeCookie(isLightMode())
 
         pullRefresh = SwipeRefreshLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = fullLp()
             setColorSchemeColors(accentCol())
             setProgressBackgroundColorSchemeColor(themeCardBg())
             setOnRefreshListener {
@@ -422,11 +463,40 @@ class MainActivity : AppCompatActivity() {
             addView(browseWebView)
         }
 
+        headerOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            elevation = dp(4).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+            addView(headerFrame)
+            addView(headerDivider)
+        }
+
+        statusScrim = View(this).apply {
+            isClickable = false
+            isFocusable = false
+            alpha = 0f
+            elevation = dp(5).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(36),
+                Gravity.TOP
+            )
+        }
+
+        browseContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(pullRefresh)
+            addView(headerOverlay)
+            addView(statusScrim)
+        }
+
         miniBar = createMiniBar()
 
-        shellColumn.addView(headerFrame)
-        shellColumn.addView(headerDivider)
-        shellColumn.addView(pullRefresh)
+        shellColumn.addView(browseContainer)
         shellColumn.addView(navDivider)
         shellColumn.addView(bottomBar)
 
@@ -469,7 +539,25 @@ class MainActivity : AppCompatActivity() {
                 val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
                 val padLeft = if (isPortrait) 0 else sys.left
                 val padRight = if (isPortrait) 0 else sys.right
-                v.setPadding(padLeft, sys.top, padRight, sys.bottom)
+                sysTopPx = sys.top
+                v.setPadding(padLeft, 0, padRight, sys.bottom)
+                headerOverlay.setPadding(0, sysTopPx, 0, 0)
+                statusScrim.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    sysTopPx + dp(12),
+                    Gravity.TOP
+                )
+                val topH = sysTopPx + dp(59)
+                pullRefresh.setProgressViewOffset(false, topH, topH + dp(48))
+                playerLoadingOverlay.layoutParams = expandedPlayerLp()
+                if (playerState == PlayerState.EXPANDED) {
+                    playerWebView.layoutParams = expandedPlayerLp()
+                }
+                (speed2xBadge.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    lp.topMargin = sysTopPx + dp(14)
+                    speed2xBadge.layoutParams = lp
+                }
+                syncBrowseTopPaddingJs()
             }
             WindowInsetsCompat.CONSUMED
         }
@@ -686,7 +774,8 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.elevation = 0f
                 playerWebView.clipToOutline = false
                 playerWebView.outlineProvider = ViewOutlineProvider.BACKGROUND
-                playerWebView.layoutParams = fullLp()
+                playerWebView.layoutParams = expandedPlayerLp()
+                playerLoadingOverlay.layoutParams = expandedPlayerLp()
                 playerWebView.visibility = View.VISIBLE
                 setVideoOnlyCss(active = false, force = true)
                 pauseBrowseWebView()
@@ -994,7 +1083,8 @@ class MainActivity : AppCompatActivity() {
         playerWebView.elevation = 0f
         playerWebView.clipToOutline = false
         playerWebView.outlineProvider = ViewOutlineProvider.BACKGROUND
-        playerWebView.layoutParams = fullLp()
+        playerWebView.layoutParams = expandedPlayerLp()
+        playerLoadingOverlay.layoutParams = expandedPlayerLp()
         playerWebView.visibility = View.VISIBLE
         pauseBrowseWebView()
         if (reloadUrl != null) {
@@ -2062,6 +2152,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSearchBar() {
+        resetHeaderScroll()
         defaultHeader.visibility = View.GONE
         searchHeader.visibility = View.VISIBLE
         queryBox.postDelayed({
@@ -2705,9 +2796,14 @@ class MainActivity : AppCompatActivity() {
 
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
+        listOf(rootFrame, shellColumn, browseContainer, headerOverlay, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
             it.setBackgroundColor(bg)
         }
+        val scrimTop = Color.argb(if (light) 118 else 115, Color.red(bg), Color.green(bg), Color.blue(bg))
+        statusScrim.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(scrimTop, Color.TRANSPARENT)
+        )
         headerDivider.setBackgroundColor(lineCol)
         navDivider.setBackgroundColor(lineCol)
         brandTitleView.text = buildBrandTitleSpannable(accent, primaryTxt)
@@ -2786,10 +2882,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBarsVisible(top: Boolean, bottom: Boolean) {
+        headerOverlay.visibility = if (top) View.VISIBLE else View.GONE
         headerFrame.visibility = if (top) View.VISIBLE else View.GONE
         headerDivider.visibility = if (top) View.VISIBLE else View.GONE
         navDivider.visibility = if (bottom) View.VISIBLE else View.GONE
         bottomBar.visibility = if (bottom) View.VISIBLE else View.GONE
+        resetHeaderScroll()
+        syncBrowseTopPaddingJs()
     }
 
     private fun setVideoOnlyCss(active: Boolean, inMini: Boolean = false, force: Boolean = false) {
@@ -2969,7 +3068,8 @@ class MainActivity : AppCompatActivity() {
                 AppPrefs.isAdBlockEnabled(this),
                 AppPrefs.isHideShorts(this),
                 currentMode,
-                currentTheme
+                currentTheme,
+                browseTopPadDp()
             ),
             null
         )
@@ -2997,7 +3097,8 @@ class MainActivity : AppCompatActivity() {
                 AppPrefs.isAdBlockEnabled(this),
                 AppPrefs.isHideShorts(this),
                 currentMode,
-                currentTheme
+                currentTheme,
+                0
             ),
             null
         )
@@ -3352,15 +3453,19 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = when {
-                    show -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    else -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
         }
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         if (show) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         } else {

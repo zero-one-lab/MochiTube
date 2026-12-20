@@ -30,7 +30,8 @@ object AdBlockScripts {
         adBlockEnabled: Boolean,
         hideShorts: Boolean,
         appearanceMode: AppearanceMode = AppearanceMode.DARK,
-        theme: AppTheme = AppPrefs.THEMES.first()
+        theme: AppTheme = AppPrefs.THEMES.first(),
+        browseTopPadDp: Int = 0
     ): String {
         val isLight = appearanceMode == AppearanceMode.LIGHT
         val bgColor = theme.surfaceHex(appearanceMode)
@@ -325,11 +326,24 @@ object AdBlockScripts {
                         margin-top: 0 !important;
                         padding-bottom: 0 !important;
                     }
-                    .player-container, #player-container-id, .sticky-player,
-                    ytm-feed-filter-chip-bar-renderer, .chip-bar-container {
+                    ytm-browse, ytm-search {
+                        padding-top: var(--mochi-browse-top-pad, ${browseTopPadDp}px) !important;
+                    }
+                    .player-container, #player-container-id, .sticky-player {
                         top: 0 !important;
                     }
-                    ytm-feed-filter-chip-bar-renderer, .chip-bar-container {
+                    ytm-feed-filter-chip-bar-renderer,
+                    .chip-bar-container,
+                    .chip-bar-wrapper,
+                    .feed-filter-chip-bar-renderer,
+                    ytm-chip-bar-view-model,
+                    chip-bar-view-model,
+                    ytm-browse ytm-chip-cloud-renderer,
+                    ytm-browse [class*="chip-bar"],
+                    ytm-search [class*="chip-bar"] {
+                        position: static !important;
+                        top: auto !important;
+                        transform: none !important;
                         background-color: $bgColor !important;
                         border-bottom: 1px solid $dividerColor !important;
                     }
