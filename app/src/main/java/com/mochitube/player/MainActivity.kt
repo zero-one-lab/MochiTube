@@ -1998,14 +1998,43 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        fun applyWebThemeLive(reloadBrowse: Boolean = false) {
+        fun applyWebThemeLive(reloadBrowse: Boolean = false, reloadPlayer: Boolean = false) {
             lastBrowseInjectedUrl = ""
-            applyBrowseScripts(browseWebView, force = true)
-            if (reloadBrowse) browseWebView.reload()
+            if (reloadBrowse) {
+                browseWebView.reload()
+            } else {
+                applyBrowseScripts(browseWebView, force = true)
+            }
             if (hasActiveVideo()) {
                 lastPlayerInjectedUrl = ""
-                applyPlayerScripts(playerWebView, force = true)
-            } else if (reloadBrowse) {
+                if (reloadPlayer) {
+                    playerWebView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');return v?Math.floor(v.currentTime||0):0;})();"
+                    ) { raw ->
+                        if (isFinishing || isDestroyed) return@evaluateJavascript
+                        val sec = raw?.replace("\"", "")?.trim()?.toIntOrNull() ?: 0
+                        val base = (playerWebView.url ?: currentWatchUrl).ifBlank { currentWatchUrl }
+                        if (base.contains("youtube.com", ignoreCase = true)) {
+                            val reloadTarget = if (sec > 2 && base.contains("/watch")) {
+                                runCatching {
+                                    val u = Uri.parse(base)
+                                    val b = u.buildUpon().clearQuery()
+                                    u.queryParameterNames.filter { it != "t" }.forEach { k ->
+                                        u.getQueryParameter(k)?.let { b.appendQueryParameter(k, it) }
+                                    }
+                                    b.appendQueryParameter("t", "${sec}s")
+                                    b.build().toString()
+                                }.getOrDefault(base)
+                            } else {
+                                base
+                            }
+                            playerWebView.loadUrl(reloadTarget)
+                        }
+                    }
+                } else {
+                    applyPlayerScripts(playerWebView, force = true)
+                }
+            } else if (reloadBrowse || reloadPlayer) {
                 playerWarmed = false
             }
         }
@@ -2030,9 +2059,9 @@ class MainActivity : AppCompatActivity() {
                         AppCompatDelegate.setDefaultNightMode(
                             if (nowLight) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
                         )
-                        applyWebThemeLive(reloadBrowse = true)
+                        applyWebThemeLive(reloadBrowse = true, reloadPlayer = true)
                     } else {
-                        applyWebThemeLive(reloadBrowse = false)
+                        applyWebThemeLive(reloadBrowse = false, reloadPlayer = false)
                     }
                 }
             }
@@ -2629,6 +2658,18 @@ class MainActivity : AppCompatActivity() {
             return super.shouldInterceptRequest(view, req)
         }
 
+        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            lastBrowseInjectedUrl = ""
+        }
+
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (url?.contains("youtube.com", ignoreCase = true) == true) {
+                applyBrowseScripts(view, force = false)
+            }
+        }
+
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
             pullRefresh.isRefreshing = false
@@ -2636,7 +2677,7 @@ class MainActivity : AppCompatActivity() {
                 if (url.contains("/watch")) interceptBrowseWatch(url) else syncBrowseChrome(url)
                 if (url.contains("youtube.com", ignoreCase = true)) schedulePlayerPrewarm()
             }
-            applyBrowseScripts(view, force = false)
+            applyBrowseScripts(view, force = true)
         }
 
         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -2673,6 +2714,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            lastPlayerInjectedUrl = ""
             if (!url.isNullOrBlank() && pendingNavUrl.isNotEmpty() && videoIdFromUrl(url) == videoIdFromUrl(pendingNavUrl)) {
                 cancelNavFallback()
             }

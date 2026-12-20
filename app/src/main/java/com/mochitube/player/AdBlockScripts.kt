@@ -152,6 +152,10 @@ object AdBlockScripts {
                         color: $chipTextColor !important;
                         border: 1px solid $borderColor !important;
                     }
+                    ytm-chip-cloud-chip-renderer .chip-container *,
+                    chip-shape button * {
+                        color: $chipTextColor !important;
+                    }
                     ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container,
                     ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container,
                     chip-shape[aria-selected="true"] button,
@@ -159,6 +163,12 @@ object AdBlockScripts {
                         background-color: $accentHex !important;
                         color: $onAccentHex !important;
                         border-color: transparent !important;
+                    }
+                    ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
+                    ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
+                    chip-shape[aria-selected="true"] button *,
+                    button.ytChipShapeActive * {
+                        color: $onAccentHex !important;
                     }
                     ytm-video-with-context-renderer .media-item-thumbnail-container,
                     ytm-video-with-context-renderer ytm-thumbnail-cover,
