@@ -1,6 +1,9 @@
 package com.mochitube.player
 
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -164,11 +167,15 @@ object UpdateChecker {
         latestTag: String
     ) {
         val density = activity.resources.displayMetrics.density
-        val padding = (20 * density).toInt()
+        val padding = (22 * density).toInt()
+        val theme = AppPrefs.getTheme(activity)
 
         val statusText = TextView(activity).apply {
             text = "Đang tải MochiTube $latestTag..."
-            textSize = 15f
+            textSize = 14.5f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, (12 * density).toInt())
         }
         val progressBar = ProgressBar(
             activity,
@@ -177,6 +184,8 @@ object UpdateChecker {
         ).apply {
             isIndeterminate = true
             max = 100
+            progressTintList = ColorStateList.valueOf(theme.accentColor)
+            indeterminateTintList = ColorStateList.valueOf(theme.accentColor)
         }
 
         val container = LinearLayout(activity).apply {
@@ -187,7 +196,7 @@ object UpdateChecker {
         }
 
         val progressDialog = AlertDialog.Builder(activity)
-            .setTitle("Đang tải bản cập nhật")
+            .setTitle("Cập nhật MochiTube")
             .setView(container)
             .setCancelable(false)
             .create()

@@ -26,7 +26,10 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
@@ -56,13 +59,14 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -70,6 +74,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.io.ByteArrayInputStream
 import java.util.Locale
 import kotlin.math.abs
@@ -92,24 +98,39 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootFrame: FrameLayout
     private lateinit var shellColumn: LinearLayout
     private lateinit var headerFrame: FrameLayout
+    private lateinit var headerDivider: View
     private lateinit var defaultHeader: LinearLayout
     private lateinit var searchHeader: LinearLayout
+    private lateinit var brandLogoWrap: FrameLayout
+    private lateinit var brandTitleView: TextView
     private lateinit var queryBox: EditText
     private lateinit var pullRefresh: SwipeRefreshLayout
     private lateinit var browseWebView: WebView
     private lateinit var playerWebView: BackgroundWebView
     private lateinit var playerLoadingOverlay: FrameLayout
+    private lateinit var loadingSpinner: ProgressBar
+    private lateinit var loadingLogoWrap: FrameLayout
     private lateinit var navDivider: View
     private lateinit var bottomBar: LinearLayout
 
     private lateinit var miniBar: LinearLayout
     private lateinit var miniTitle: TextView
     private lateinit var miniStatus: TextView
+    private lateinit var miniStatusDot: View
     private lateinit var miniPlayPauseBtn: ImageButton
 
-    private data class TabItem(val box: LinearLayout, val icon: ImageView, val title: TextView, val isShorts: Boolean)
+    private data class TabItem(
+        val box: LinearLayout,
+        val pill: FrameLayout,
+        val icon: ImageView,
+        val title: TextView,
+        val isShorts: Boolean
+    )
 
     private val tabs = mutableListOf<TabItem>()
+    private val headerCircleBtns = mutableListOf<View>()
+    private var currentTheme: AppTheme = AppPrefs.THEMES.first()
+    private var selectedTabIdx = 0
     private var activeBrowseUrl = "https://m.youtube.com/"
     private var lastBrowseUrl = "https://m.youtube.com/"
     private var lastBrowseInjectedUrl = ""
@@ -180,7 +201,25 @@ class MainActivity : AppCompatActivity() {
     private fun dp(n: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), resources.displayMetrics).toInt()
 
-    private fun themeBg(): Int = Color.parseColor(if (AppPrefs.isOledBlack(this)) "#000000" else "#0F0F0F")
+    private fun themeBg(): Int = if (AppPrefs.isOledBlack(this)) Color.BLACK else currentTheme.surfaceColor
+
+    private fun themeCardBg(): Int = if (AppPrefs.isOledBlack(this)) Color.parseColor("#111116") else currentTheme.cardColor
+
+    private fun buildBrandTitleSpannable(accentColor: Int): SpannableString {
+        return SpannableString("MochiTube").apply {
+            setSpan(ForegroundColorSpan(Color.WHITE), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(accentColor), 5, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun styleSwitch(sw: SwitchCompat, t: AppTheme) {
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
+        sw.thumbTintList = ColorStateList(states, intArrayOf(t.accentColor, Color.parseColor("#B8B8C4")))
+        sw.trackTintList = ColorStateList(states, intArrayOf(t.pillBgColor, Color.parseColor("#2A2A34")))
+    }
 
     private fun isPipEnabled(): Boolean =
         getSharedPreferences(EXTRA_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PIP_ENABLED, true)
@@ -211,6 +250,7 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         askNotificationPermission()
         adBlockEnabled = AppPrefs.isAdBlockEnabled(this)
+        currentTheme = AppPrefs.getTheme(this)
 
         val filter = IntentFilter().apply {
             addAction(BackgroundPlayService.ACTION_PLAY)
@@ -231,9 +271,13 @@ class MainActivity : AppCompatActivity() {
             layoutParams = fullLp()
         }
         headerFrame = createHeader()
+        headerDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+            setBackgroundColor(Color.parseColor("#14FFFFFF"))
+        }
         navDivider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
-            setBackgroundColor(Color.parseColor("#242424"))
+            setBackgroundColor(Color.parseColor("#18FFFFFF"))
         }
         bottomBar = createBottomBar()
 
@@ -262,17 +306,47 @@ class MainActivity : AppCompatActivity() {
             setOnTouchListener { v, ev -> handlePlayerTouch(v, ev) }
         }
 
+        loadingLogoWrap = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(80), dp(80))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(brandLogoDrawable())
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = fullLp()
+            })
+        }
+        loadingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(currentTheme.accentColor)
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(18) }
+        }
+        val loadingStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+            addView(loadingLogoWrap)
+            addView(loadingSpinner)
+            addView(TextView(this@MainActivity).apply {
+                text = "Đang tải video..."
+                setTextColor(Color.parseColor("#9A9AA8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            })
+        }
         playerLoadingOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             isClickable = true
             isFocusable = true
             elevation = dp(10).toFloat()
             layoutParams = fullLp()
-            addView(ProgressBar(this@MainActivity).apply {
-                isIndeterminate = true
-                indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#FF3B6B"))
-                layoutParams = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER)
-            })
+            addView(loadingStack)
         }
 
         val cm = CookieManager.getInstance()
@@ -282,8 +356,8 @@ class MainActivity : AppCompatActivity() {
 
         pullRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            setColorSchemeColors(Color.parseColor("#FF3B6B"))
-            setProgressBackgroundColorSchemeColor(Color.parseColor("#222222"))
+            setColorSchemeColors(currentTheme.accentColor)
+            setProgressBackgroundColorSchemeColor(themeCardBg())
             setOnRefreshListener {
                 lastBrowseInjectedUrl = ""
                 browseWebView.reload()
@@ -298,6 +372,7 @@ class MainActivity : AppCompatActivity() {
         miniBar = createMiniBar()
 
         shellColumn.addView(headerFrame)
+        shellColumn.addView(headerDivider)
         shellColumn.addView(pullRefresh)
         shellColumn.addView(navDivider)
         shellColumn.addView(bottomBar)
@@ -473,20 +548,20 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             isClickable = true
             isFocusable = true
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1D1D1D"))
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+                setColor(themeCardBg())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#29FFFFFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(64),
+                dp(68),
                 Gravity.BOTTOM
             ).apply {
-                leftMargin = dp(8)
-                rightMargin = dp(8)
-                bottomMargin = dp(64)
+                leftMargin = dp(10)
+                rightMargin = dp(10)
+                bottomMargin = dp(72)
             }
         }
 
@@ -497,45 +572,68 @@ class MainActivity : AppCompatActivity() {
         miniTitle = TextView(this).apply {
             text = currentTitle
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
 
+        miniStatusDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(currentTheme.accentColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) }
+        }
+
         miniStatus = TextView(this).apply {
             text = "Đang phát"
-            setTextColor(Color.parseColor("#AAAAAA"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.parseColor("#A4A4B4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
+        }
+
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(2) }
+            ).apply { topMargin = dp(3) }
+            addView(miniStatusDot)
+            addView(miniStatus)
         }
 
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(4), 0)
+            setPadding(dp(10), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener { expandPlayer() }
             addView(miniTitle)
-            addView(miniStatus)
+            addView(statusRow)
         }
 
-        miniPlayPauseBtn = iconBtn(android.R.drawable.ic_media_pause, "Phát/Tạm dừng") {
-            if (isMediaPlaying) pauseCurrentVideo() else playCurrentVideo()
-        }.apply {
-            setColorFilter(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        miniPlayPauseBtn = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_media_pause)
+            contentDescription = "Phát/Tạm dừng"
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setColorFilter(currentTheme.onAccentColor)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(currentTheme.accentColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                if (isMediaPlaying) pauseCurrentVideo() else playCurrentVideo()
+            }
         }
 
         val closeBtn = iconBtn(R.drawable.ic_close, "Đóng video") {
             closePlayer()
         }.apply {
-            setColorFilter(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(4) }
+            setColorFilter(Color.parseColor("#C8C8D4"))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
         }
 
         bar.addView(videoSpacer)
@@ -551,27 +649,30 @@ class MainActivity : AppCompatActivity() {
         miniPlayPauseBtn.setImageResource(
             if (isMediaPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )
+        (miniStatusDot.background as? GradientDrawable)?.setColor(
+            if (isMediaPlaying) currentTheme.accentColor else Color.parseColor("#6E6E7C")
+        )
     }
 
     private fun updateMiniPositions() {
         if (playerState != PlayerState.MINI || isInPip()) return
-        val bottomGap = if (bottomBar.visibility == View.VISIBLE) dp(64) else dp(12)
+        val bottomGap = if (bottomBar.visibility == View.VISIBLE) dp(72) else dp(14)
         miniBar.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(64),
+            dp(68),
             Gravity.BOTTOM
         ).apply {
-            leftMargin = dp(8)
-            rightMargin = dp(8)
+            leftMargin = dp(10)
+            rightMargin = dp(10)
             bottomMargin = bottomGap
         }
         playerWebView.layoutParams = FrameLayout.LayoutParams(
-            dp(114),
-            dp(64),
+            dp(104),
+            dp(56),
             Gravity.BOTTOM or Gravity.START
         ).apply {
-            leftMargin = dp(8)
-            bottomMargin = bottomGap
+            leftMargin = dp(16)
+            bottomMargin = bottomGap + dp(6)
         }
     }
 
@@ -918,19 +1019,21 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         private val hudFill = View(ctx).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FF3B6B"))
-                cornerRadius = dp(3).toFloat()
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(currentTheme.accentColor, currentTheme.accentSoftColor)
+            ).apply {
+                cornerRadius = dp(4).toFloat()
             }
-            layoutParams = FrameLayout.LayoutParams(0, dp(4))
+            layoutParams = FrameLayout.LayoutParams(0, dp(5))
         }
         private val hudBox = LinearLayout(ctx).apply {
             val track = FrameLayout(ctx).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#55FFFFFF"))
-                    cornerRadius = dp(3).toFloat()
+                    setColor(Color.parseColor("#38FFFFFF"))
+                    cornerRadius = dp(4).toFloat()
                 }
-                layoutParams = LinearLayout.LayoutParams(barWidth, dp(4)).apply { topMargin = dp(6) }
+                layoutParams = LinearLayout.LayoutParams(barWidth, dp(5)).apply { topMargin = dp(7) }
                 addView(hudFill)
             }
             orientation = LinearLayout.VERTICAL
@@ -938,10 +1041,12 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             isClickable = false
             isFocusable = false
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            elevation = dp(12).toFloat()
+            setPadding(dp(18), dp(11), dp(18), dp(11))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC141414"))
-                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#DD14141A"))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#2BFFFFFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1365,13 +1470,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun createHeader(): FrameLayout {
         val box = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58))
         }
         defaultHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), 0, dp(6), 0)
+            setPadding(dp(14), 0, dp(12), 0)
             layoutParams = fullLp()
+        }
+        brandLogoWrap = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(brandLogoDrawable())
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = fullLp()
+            })
+        }
+        brandTitleView = TextView(this).apply {
+            text = buildBrandTitleSpannable(currentTheme.accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = -0.02f
+            setPadding(dp(9), 0, 0, 0)
         }
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1380,34 +1501,26 @@ class MainActivity : AppCompatActivity() {
                 selectTab(0)
                 browseWebView.loadUrl("https://m.youtube.com/")
             }
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(brandLogoDrawable())
-                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "MochiTube"
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(8), 0, 0, 0)
-            })
+            addView(brandLogoWrap)
+            addView(brandTitleView)
         }
+        headerCircleBtns.clear()
         defaultHeader.addView(brand)
         defaultHeader.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-        defaultHeader.addView(iconBtn(R.drawable.ic_search, "Tìm kiếm") { showSearchBar() })
-        defaultHeader.addView(iconBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói") { launchVoiceInput() }.apply { setColorFilter(Color.WHITE) })
-        defaultHeader.addView(iconBtn(R.drawable.ic_settings, "Cài đặt") { openSettings() })
+        defaultHeader.addView(circleActionBtn(R.drawable.ic_search, "Tìm kiếm") { showSearchBar() })
+        defaultHeader.addView(circleActionBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói", tintWhite = true) { launchVoiceInput() })
+        defaultHeader.addView(circleActionBtn(R.drawable.ic_settings, "Cài đặt", last = true) { openSettings() })
 
         searchHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            setPadding(dp(4), 0, dp(6), 0)
+            setPadding(dp(6), 0, dp(8), 0)
             layoutParams = fullLp()
         }
         queryBox = EditText(this).apply {
             hint = "Tìm kiếm trên MochiTube..."
-            setHintTextColor(Color.parseColor("#999999"))
+            setHintTextColor(Color.parseColor("#8E8E9E"))
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setSingleLine(true)
@@ -1416,7 +1529,7 @@ class MainActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setBackgroundResource(R.drawable.bg_search_input)
             setPadding(dp(16), dp(8), dp(16), dp(8))
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
             setOnEditorActionListener { _, id, _ ->
                 if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_DONE) {
                     runSearch(text.toString()); true
@@ -1442,6 +1555,28 @@ class MainActivity : AppCompatActivity() {
         return box
     }
 
+    private fun circleActionBtn(resId: Int, desc: String, tintWhite: Boolean = false, last: Boolean = false, onTap: () -> Unit): FrameLayout {
+        val wrap = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#16FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#1EFFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                if (!last) marginEnd = dp(8)
+            }
+        }
+        val btn = iconBtn(resId, desc, onTap).apply {
+            layoutParams = fullLp()
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            if (tintWhite) setColorFilter(Color.WHITE)
+        }
+        wrap.addView(btn)
+        headerCircleBtns.add(wrap)
+        return wrap
+    }
+
     private fun iconBtn(resId: Int, desc: String, onTap: () -> Unit): ImageButton {
         val ripple = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
@@ -1459,7 +1594,8 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
         }
         val specs = listOf(
             Triple("Trang chủ", R.drawable.ic_nav_home, "https://m.youtube.com/"),
@@ -1470,7 +1606,7 @@ class MainActivity : AppCompatActivity() {
         tabs.clear()
         specs.forEachIndexed { idx, (label, iconRes, targetUrl) ->
             val ripple = TypedValue()
-            theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -1479,7 +1615,11 @@ class MainActivity : AppCompatActivity() {
             }
             val iv = ImageView(this).apply {
                 setImageResource(iconRes)
-                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            }
+            val pill = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(56), dp(30))
+                addView(iv)
             }
             val tv = TextView(this).apply {
                 text = label
@@ -1492,7 +1632,7 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(3) }
             }
-            cell.addView(iv)
+            cell.addView(pill)
             cell.addView(tv)
             cell.setOnClickListener {
                 hideSearchBar()
@@ -1500,7 +1640,7 @@ class MainActivity : AppCompatActivity() {
                 selectTab(idx)
                 browseWebView.loadUrl(targetUrl)
             }
-            tabs.add(TabItem(cell, iv, tv, idx == 1))
+            tabs.add(TabItem(cell, pill, iv, tv, idx == 1))
             bar.addView(cell)
         }
         return bar
@@ -1511,13 +1651,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectTab(activeIdx: Int) {
-        val activeCol = Color.parseColor("#FF3B6B")
-        val idleCol = Color.parseColor("#AAAAAA")
+        selectedTabIdx = activeIdx
+        val activeCol = currentTheme.accentColor
+        val activePill = currentTheme.pillBgColor
+        val idleCol = Color.parseColor("#8A8A98")
         tabs.forEachIndexed { i, tab ->
-            val c = if (i == activeIdx) activeCol else idleCol
-            tab.icon.setColorFilter(c)
-            tab.title.setTextColor(c)
-            tab.title.typeface = if (i == activeIdx) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val active = i == activeIdx
+            tab.icon.setColorFilter(if (active) activeCol else idleCol)
+            tab.title.setTextColor(if (active) Color.WHITE else idleCol)
+            tab.title.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tab.pill.background = if (active) {
+                GradientDrawable().apply {
+                    setColor(activePill)
+                    cornerRadius = dp(15).toFloat()
+                }
+            } else {
+                null
+            }
         }
     }
 
@@ -1559,54 +1709,425 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSettings() {
-        val labels = arrayOf(
-            "Chặn quảng cáo",
-            "Ẩn YouTube Shorts (cả tab dưới & Trang chủ)",
-            "Nền đen tuyền AMOLED (#000000)",
-            "Bật cửa sổ nổi PiP khi thoát app"
-        )
-        val states = booleanArrayOf(
-            AppPrefs.isAdBlockEnabled(this),
-            AppPrefs.isHideShorts(this),
-            AppPrefs.isOledBlack(this),
-            isPipEnabled()
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Cài đặt MochiTube (v${BuildConfig.VERSION_NAME})")
-            .setMultiChoiceItems(labels, states) { _, idx, isChecked -> states[idx] = isChecked }
-            .setPositiveButton("Áp dụng") { _, _ ->
-                AppPrefs.setAdBlockEnabled(this, states[0])
-                adBlockEnabled = states[0]
-                AppPrefs.setHideShorts(this, states[1])
-                AppPrefs.setOledBlack(this, states[2])
-                setPipEnabled(states[3])
-                refreshThemeColors()
-                refreshShortsTabVisibility()
-                if (states[1] && isShortsPage()) {
-                    selectTab(0)
-                    browseWebView.loadUrl("https://m.youtube.com/")
-                } else {
-                    lastBrowseInjectedUrl = ""
-                    applyBrowseScripts(browseWebView, force = true)
-                    browseWebView.reload()
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(22))
+        }
+
+        val handle = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#3DFFFFFF"))
+                cornerRadius = dp(3).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(16)
+            }
+        }
+        root.addView(handle)
+
+        val heroTitle = TextView(this).apply {
+            text = buildBrandTitleSpannable(currentTheme.accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        val versionBadge = TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        }
+        val heroCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(brandLogoDrawable())
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(heroTitle)
+                    addView(versionBadge)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "Chặn quảng cáo • Phát nền • PiP"
+                    setTextColor(Color.parseColor("#9A9AA8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                })
+            })
+        }
+        root.addView(heroCard)
+
+        fun sectionHeader(title: String): TextView = TextView(this).apply {
+            text = title
+            setTextColor(Color.parseColor("#A4A4B4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(4), 0, 0, dp(8))
+        }
+
+        root.addView(sectionHeader("CHỦ ĐỀ MÀU SẮC"))
+
+        val swatchCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(14), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
+        }
+
+        val swatchDots = mutableListOf<Triple<AppTheme, FrameLayout, TextView>>()
+        val swatchChecks = mutableMapOf<String, TextView>()
+        val switches = mutableListOf<SwitchCompat>()
+        val settingsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
+        }
+        val updateBtn = TextView(this).apply {
+            text = "Kiểm tra bản cập nhật"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(46)
+            ).apply { bottomMargin = dp(8) }
+            setOnClickListener {
+                sheet.dismiss()
+                UpdateChecker.checkForUpdate(this@MainActivity, manual = true)
+            }
+        }
+        val closeBtn = TextView(this).apply {
+            text = "Đóng"
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#B6B6C4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42))
+            setOnClickListener { sheet.dismiss() }
+        }
+
+        fun syncSheetStyles() {
+            val t = currentTheme
+            val bg = themeBg()
+            val cardBg = themeCardBg()
+            root.background = GradientDrawable().apply {
+                setColor(bg)
+                cornerRadii = floatArrayOf(
+                    dp(26).toFloat(), dp(26).toFloat(),
+                    dp(26).toFloat(), dp(26).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
+            }
+            heroTitle.text = buildBrandTitleSpannable(t.accentColor)
+            versionBadge.setTextColor(t.accentColor)
+            versionBadge.background = GradientDrawable().apply {
+                setColor(t.pillBgColor)
+                cornerRadius = dp(10).toFloat()
+            }
+            heroCard.background = GradientDrawable().apply {
+                setColor(cardBg)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), t.borderGlowColor)
+            }
+            swatchCard.background = GradientDrawable().apply {
+                setColor(cardBg)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+            }
+            settingsCard.background = GradientDrawable().apply {
+                setColor(cardBg)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+            }
+            swatchDots.forEach { (item, ring, label) ->
+                val active = item.id == t.id
+                ring.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.TRANSPARENT)
+                    setStroke(if (active) dp(2) else dp(1), if (active) Color.WHITE else Color.parseColor("#22FFFFFF"))
                 }
-                if (hasActiveVideo()) {
-                    lastPlayerInjectedUrl = ""
-                    applyPlayerScripts(playerWebView, force = true)
+                swatchChecks[item.id]?.visibility = if (active) View.VISIBLE else View.GONE
+                label.setTextColor(if (active) Color.WHITE else Color.parseColor("#9A9AA8"))
+                label.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            switches.forEach { styleSwitch(it, t) }
+            updateBtn.setTextColor(t.onAccentColor)
+            updateBtn.background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(t.accentColor, t.accentSoftColor)
+            ).apply {
+                cornerRadius = dp(23).toFloat()
+            }
+            closeBtn.background = GradientDrawable().apply {
+                setColor(Color.parseColor("#14FFFFFF"))
+                cornerRadius = dp(21).toFloat()
+            }
+        }
+
+        fun applyWebThemeLive(reloadBrowse: Boolean = false) {
+            lastBrowseInjectedUrl = ""
+            applyBrowseScripts(browseWebView, force = true)
+            if (reloadBrowse) browseWebView.reload()
+            if (hasActiveVideo()) {
+                lastPlayerInjectedUrl = ""
+                applyPlayerScripts(playerWebView, force = true)
+            }
+        }
+
+        AppPrefs.THEMES.chunked(3).forEachIndexed { rowIdx, chunk ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowIdx > 0) topMargin = dp(12)
                 }
             }
-            .setNeutralButton("Kiểm tra cập nhật") { _, _ -> UpdateChecker.checkForUpdate(this, manual = true) }
-            .setNegativeButton("Đóng", null)
-            .show()
+            chunk.forEach { item ->
+                val ring = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                }
+                val dot = FrameLayout(this).apply {
+                    layoutParams = fullLp()
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(item.accentColor, item.accentSoftColor)
+                    ).apply {
+                        shape = GradientDrawable.OVAL
+                    }
+                }
+                val check = TextView(this).apply {
+                    text = "✓"
+                    gravity = Gravity.CENTER
+                    setTextColor(item.onAccentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    layoutParams = fullLp()
+                }
+                dot.addView(check)
+                ring.addView(dot)
+                swatchChecks[item.id] = check
+
+                val lbl = TextView(this).apply {
+                    text = item.name
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(5) }
+                }
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        AppPrefs.setThemeId(this@MainActivity, item.id)
+                        currentTheme = item
+                        refreshThemeColors()
+                        syncSheetStyles()
+                        applyWebThemeLive(reloadBrowse = false)
+                    }
+                    addView(ring)
+                    addView(lbl)
+                }
+                swatchDots.add(Triple(item, ring, lbl))
+                row.addView(cell)
+            }
+            swatchCard.addView(row)
+        }
+        root.addView(swatchCard)
+
+        root.addView(sectionHeader("TÍNH NĂNG & HIỂN THỊ"))
+
+        fun addToggleRow(
+            title: String,
+            subtitle: String,
+            checked: Boolean,
+            divider: Boolean,
+            onChange: (Boolean) -> Unit
+        ) {
+            val sw = SwitchCompat(this).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+            }
+            switches.add(sw)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(14), dp(13))
+                setOnClickListener { sw.toggle() }
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(10)
+                    }
+                    addView(TextView(this@MainActivity).apply {
+                        text = title
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = subtitle
+                        setTextColor(Color.parseColor("#8E8E9E"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(2) }
+                    })
+                })
+                addView(sw)
+            }
+            settingsCard.addView(row)
+            if (divider) {
+                settingsCard.addView(View(this).apply {
+                    setBackgroundColor(Color.parseColor("#14FFFFFF"))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                        marginStart = dp(16)
+                        marginEnd = dp(16)
+                    }
+                })
+            }
+        }
+
+        addToggleRow(
+            "Chặn quảng cáo",
+            "Chặn quảng cáo video, banner và trang tài trợ",
+            AppPrefs.isAdBlockEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setAdBlockEnabled(this, on)
+            adBlockEnabled = on
+            applyWebThemeLive(reloadBrowse = false)
+        }
+
+        addToggleRow(
+            "Ẩn YouTube Shorts",
+            "Ẩn mục Shorts ở Trang chủ và thanh điều hướng",
+            AppPrefs.isHideShorts(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setHideShorts(this, on)
+            refreshShortsTabVisibility()
+            if (on && isShortsPage()) {
+                selectTab(0)
+                browseWebView.loadUrl("https://m.youtube.com/")
+            } else {
+                applyWebThemeLive(reloadBrowse = true)
+            }
+        }
+
+        addToggleRow(
+            "Nền đen tuyền AMOLED",
+            "Đổi toàn bộ nền sang đen tuyệt đối (#000000)",
+            AppPrefs.isOledBlack(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setOledBlack(this, on)
+            refreshThemeColors()
+            syncSheetStyles()
+            applyWebThemeLive(reloadBrowse = false)
+        }
+
+        addToggleRow(
+            "Cửa sổ nổi PiP",
+            "Tự thu nhỏ video khi thoát ra màn hình chính",
+            isPipEnabled(),
+            divider = false
+        ) { on ->
+            setPipEnabled(on)
+        }
+
+        root.addView(settingsCard)
+        root.addView(updateBtn)
+        root.addView(closeBtn)
+
+        syncSheetStyles()
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(root)
+        }
+        sheet.setContentView(scroll)
+        sheet.setOnShowListener {
+            val bs = sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (bs != null) {
+                bs.setBackgroundColor(Color.TRANSPARENT)
+                runCatching {
+                    val behavior = BottomSheetBehavior.from(bs)
+                    behavior.state = BottomSheetBehavior.STATE_EXPANDED
+                    behavior.skipCollapsed = true
+                }
+            }
+        }
+        sheet.show()
     }
 
     private fun refreshThemeColors() {
+        currentTheme = AppPrefs.getTheme(this)
         val bg = themeBg()
+        val cardBg = themeCardBg()
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
             it.setBackgroundColor(bg)
         }
+        brandTitleView.text = buildBrandTitleSpannable(currentTheme.accentColor)
+        brandLogoWrap.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), currentTheme.borderGlowColor)
+        }
+        loadingLogoWrap.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(currentTheme.pillBgColor)
+            setStroke(dp(1), currentTheme.borderGlowColor)
+        }
+        loadingSpinner.indeterminateTintList = ColorStateList.valueOf(currentTheme.accentColor)
+        pullRefresh.setColorSchemeColors(currentTheme.accentColor)
+        pullRefresh.setProgressBackgroundColorSchemeColor(cardBg)
+        miniBar.background = GradientDrawable().apply {
+            setColor(cardBg)
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), currentTheme.borderGlowColor)
+        }
+        miniPlayPauseBtn.setColorFilter(currentTheme.onAccentColor)
+        miniPlayPauseBtn.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(currentTheme.accentColor)
+        }
+        updateMiniBarUi()
+        selectTab(selectedTabIdx)
     }
 
     private fun syncBrowseChrome(url: String) {
@@ -1639,6 +2160,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setBarsVisible(top: Boolean, bottom: Boolean) {
         headerFrame.visibility = if (top) View.VISIBLE else View.GONE
+        headerDivider.visibility = if (top) View.VISIBLE else View.GONE
         navDivider.visibility = if (bottom) View.VISIBLE else View.GONE
         bottomBar.visibility = if (bottom) View.VISIBLE else View.GONE
     }
@@ -1790,7 +2312,12 @@ class MainActivity : AppCompatActivity() {
         if (!force && url == lastBrowseInjectedUrl) return
         lastBrowseInjectedUrl = url
         view?.evaluateJavascript(
-            AdBlockScripts.buildInjectedJs(AppPrefs.isAdBlockEnabled(this), AppPrefs.isHideShorts(this), AppPrefs.isOledBlack(this)),
+            AdBlockScripts.buildInjectedJs(
+                AppPrefs.isAdBlockEnabled(this),
+                AppPrefs.isHideShorts(this),
+                AppPrefs.isOledBlack(this),
+                currentTheme
+            ),
             null
         )
         val active = hasActiveVideo()
@@ -1813,7 +2340,12 @@ class MainActivity : AppCompatActivity() {
         if (!force && url == lastPlayerInjectedUrl) return
         lastPlayerInjectedUrl = url
         view?.evaluateJavascript(
-            AdBlockScripts.buildInjectedJs(AppPrefs.isAdBlockEnabled(this), AppPrefs.isHideShorts(this), AppPrefs.isOledBlack(this)),
+            AdBlockScripts.buildInjectedJs(
+                AppPrefs.isAdBlockEnabled(this),
+                AppPrefs.isHideShorts(this),
+                AppPrefs.isOledBlack(this),
+                currentTheme
+            ),
             null
         )
         val bridgeJs = "(function(){" +

@@ -1,8 +1,11 @@
 <resources>
-    <style name="Theme.MochiTube" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">#0F0F0F</item>
-        <item name="android:statusBarColor">#0F0F0F</item>
-        <item name="android:navigationBarColor">#0F0F0F</item>
+    <style name="Theme.MochiTube" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#0E0E12</item>
+        <item name="android:statusBarColor">#0E0E12</item>
+        <item name="android:navigationBarColor">#0E0E12</item>
+        <item name="colorPrimary">#FF3B6B</item>
+        <item name="colorSecondary">#FF7AA2</item>
         <item name="colorAccent">#FF3B6B</item>
+        <item name="colorSurface">#18181F</item>
     </style>
 </resources>

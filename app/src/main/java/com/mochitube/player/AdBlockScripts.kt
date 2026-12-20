@@ -26,10 +26,13 @@ object AdBlockScripts {
     fun buildInjectedJs(
         adBlockEnabled: Boolean,
         hideShorts: Boolean,
-        oledBlack: Boolean
+        oledBlack: Boolean,
+        theme: AppTheme = AppPrefs.THEMES.first()
     ): String {
-        val bgColor = if (oledBlack) "#000000" else "#0F0F0F"
-        val cardColor = if (oledBlack) "#121212" else "#212121"
+        val bgColor = if (oledBlack) "#000000" else theme.surfaceHex
+        val cardColor = if (oledBlack) "#111116" else theme.cardHex
+        val accentHex = theme.accentHex
+        val onAccentHex = if (theme.onAccentDark) "#111114" else "#FFFFFF"
 
         val shortsRule = if (hideShorts) {
             """
@@ -110,10 +113,40 @@ object AdBlockScripts {
                     }
                     ytm-feed-filter-chip-bar-renderer, .chip-bar-container {
                         background-color: $bgColor !important;
+                        border-bottom: 1px solid rgba(255,255,255,0.06) !important;
+                    }
+                    ytm-chip-cloud-chip-renderer .chip-container,
+                    chip-shape button {
+                        border-radius: 999px !important;
+                        background-color: $cardColor !important;
+                        border: 1px solid rgba(255,255,255,0.08) !important;
+                    }
+                    ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container,
+                    ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container,
+                    chip-shape[aria-selected="true"] button,
+                    button.ytChipShapeActive {
+                        background-color: $accentHex !important;
+                        color: $onAccentHex !important;
+                        border-color: transparent !important;
+                    }
+                    ytm-video-with-context-renderer .media-item-thumbnail-container,
+                    ytm-video-with-context-renderer ytm-thumbnail-cover,
+                    ytm-rich-item-renderer .media-item-thumbnail-container,
+                    ytm-compact-video-renderer .compact-media-item-image {
+                        border-radius: 14px !important;
+                        overflow: hidden !important;
+                    }
+                    ytm-video-with-context-renderer .media-item-thumbnail-container {
+                        margin: 0 10px !important;
                     }
                     ytm-comments-entry-point-header-renderer, .comment-teaser-card {
                         background-color: $cardColor !important;
-                        border-radius: 14px !important;
+                        border: 1px solid rgba(255,255,255,0.07) !important;
+                        border-radius: 16px !important;
+                    }
+                    .ytp-play-progress,
+                    .ytp-swatch-background-color {
+                        background-color: $accentHex !important;
                     }
                     ::-webkit-scrollbar { display: none !important; }
                     $adRule
