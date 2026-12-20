@@ -63,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val CODE_NOTIF = 100
         private const val CODE_MIC = 101
+        private const val EXTRA_PREFS = "mochi_extra_prefs"
+        private const val KEY_PIP_ENABLED = "pip_enabled"
     }
 
     private lateinit var rootFrame: FrameLayout
@@ -86,6 +88,7 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<TabItem>()
     private var activeUrl = "https://m.youtube.com/"
     private var lastBrowseUrl = "https://m.youtube.com/"
+    private var lastInjectedUrl = ""
     private var currentTitle = "MochiTube"
     private var isMediaPlaying = false
     private var bgServiceRunning = false
@@ -132,6 +135,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun themeBg(): Int =
         Color.parseColor(if (AppPrefs.isOledBlack(this)) "#000000" else "#0F0F0F")
+
+    private fun isPipEnabled(): Boolean =
+        getSharedPreferences(EXTRA_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PIP_ENABLED, true)
+
+    private fun setPipEnabled(enabled: Boolean) {
+        getSharedPreferences(EXTRA_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_PIP_ENABLED, enabled)
+            .apply()
+    }
 
     private fun isInPip(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
@@ -210,6 +223,7 @@ class MainActivity : AppCompatActivity() {
             setColorSchemeColors(Color.parseColor("#FF3B6B"))
             setProgressBackgroundColorSchemeColor(Color.parseColor("#222222"))
             setOnRefreshListener {
+                lastInjectedUrl = ""
                 playerWebView.reload()
                 postDelayed({ isRefreshing = false }, 1200)
             }
@@ -347,7 +361,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPipAndNotification() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPip()) {
             runCatching { setPictureInPictureParams(makePipParams()) }
         }
         if (bgServiceRunning || isInPip()) {
@@ -649,12 +663,14 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf(
             "Chặn quảng cáo",
             "Ẩn YouTube Shorts (cả tab dưới & Trang chủ)",
-            "Nền đen tuyền AMOLED (#000000)"
+            "Nền đen tuyền AMOLED (#000000)",
+            "Bật cửa sổ nổi PiP khi thoát app"
         )
         val states = booleanArrayOf(
             AppPrefs.isAdBlockEnabled(this),
             AppPrefs.isHideShorts(this),
-            AppPrefs.isOledBlack(this)
+            AppPrefs.isOledBlack(this),
+            isPipEnabled()
         )
 
         AlertDialog.Builder(this)
@@ -664,13 +680,15 @@ class MainActivity : AppCompatActivity() {
                 AppPrefs.setAdBlockEnabled(this, states[0])
                 AppPrefs.setHideShorts(this, states[1])
                 AppPrefs.setOledBlack(this, states[2])
+                setPipEnabled(states[3])
                 refreshThemeColors()
                 refreshShortsTabVisibility()
                 if (states[1] && isShortsPage()) {
                     selectTab(0)
                     playerWebView.loadUrl("https://m.youtube.com/")
                 } else {
-                    applyAllScripts(playerWebView)
+                    lastInjectedUrl = ""
+                    applyAllScripts(playerWebView, force = true)
                     playerWebView.reload()
                 }
             }
@@ -694,9 +712,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncChrome(url: String) {
         activeUrl = url
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { setPictureInPictureParams(makePipParams()) }
-        }
 
         if (isInPip() || fullScreenView != null) {
             setBarsVisible(top = false, bottom = false)
@@ -741,6 +756,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setPipVideoOnly(active: Boolean) {
+        if (fullScreenView != null) return
         if (active == pipLayoutApplied) return
         pipLayoutApplied = active
         pullRefresh.isEnabled = !active
@@ -753,7 +769,14 @@ class MainActivity : AppCompatActivity() {
                 window.scrollTo(0,0);
                 var s=document.getElementById('mochi-pip-css');
                 if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}
-                s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-mobile-topbar-renderer,.mobile-topbar-header,ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,ytm-pivot-bar-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytm-autonav-bar{display:none!important;}#player-container-id,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}video{width:100%!important;height:100%!important;top:0!important;left:0!important;object-fit:contain!important;}';
+                s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;width:100vw!important;height:100vh!important;}ytm-mobile-topbar-renderer,.mobile-topbar-header,ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,ytm-pivot-bar-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar,#cinematics,ytm-cinematic-container-renderer{display:none!important;}#player-container-id,.player-container,#player,#movie_player,.html5-video-player,.html5-video-container{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;margin:0!important;padding:0!important;transform:none!important;background:#000!important;overflow:hidden!important;}#player-container-id,.player-container{z-index:99999!important;}video{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;display:block!important;visibility:visible!important;opacity:1!important;z-index:2147483647!important;}';
+                var v=document.querySelector('video');
+                if(v){
+                    v.style.setProperty('width','100vw','important');
+                    v.style.setProperty('height','100vh','important');
+                    v.style.setProperty('top','0px','important');
+                    v.style.setProperty('left','0px','important');
+                }
             })();
             """.trimIndent()
         } else {
@@ -763,6 +786,13 @@ class MainActivity : AppCompatActivity() {
                 window.__mochiPipGraceUntil=0;
                 var s=document.getElementById('mochi-pip-css');
                 if(s)s.remove();
+                var v=document.querySelector('video');
+                if(v){
+                    v.style.removeProperty('width');
+                    v.style.removeProperty('height');
+                    v.style.removeProperty('top');
+                    v.style.removeProperty('left');
+                }
                 window.dispatchEvent(new Event('resize'));
             })();
             """.trimIndent()
@@ -840,9 +870,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyAllScripts(view: WebView?) {
+    private fun applyAllScripts(view: WebView?, force: Boolean = false) {
         val url = view?.url ?: activeUrl
         if (!url.contains("youtube.com", ignoreCase = true)) return
+        if (!force && url == lastInjectedUrl) return
+        lastInjectedUrl = url
+
         val hideShorts = AppPrefs.isHideShorts(this)
         view?.evaluateJavascript(
             AdBlockScripts.buildInjectedJs(
@@ -855,6 +888,14 @@ class MainActivity : AppCompatActivity() {
 
         val enhanceJs = """
             (function(){
+                var perfCss=document.getElementById('mochi-perf-css');
+                if(!perfCss){
+                    perfCss=document.createElement('style');
+                    perfCss.id='mochi-perf-css';
+                    perfCss.textContent='#cinematics,ytm-cinematic-container-renderer,.ytm-cinematic-container{display:none!important;}';
+                    (document.head||document.documentElement).appendChild(perfCss);
+                }
+
                 if(!window.__mochiVisPatched){
                     window.__mochiVisPatched=true;
                     try{
@@ -961,13 +1002,13 @@ class MainActivity : AppCompatActivity() {
             super.onPageFinished(view, url)
             pullRefresh.isRefreshing = false
             if (!url.isNullOrBlank()) syncChrome(url)
-            applyAllScripts(view)
+            applyAllScripts(view, force = false)
         }
 
         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
             super.doUpdateVisitedHistory(view, url, isReload)
             if (!url.isNullOrBlank()) syncChrome(url)
-            applyAllScripts(view)
+            applyAllScripts(view, force = false)
         }
     }
 
@@ -1055,10 +1096,16 @@ class MainActivity : AppCompatActivity() {
         super.onPictureInPictureModeChanged(inPip, cfg)
         if (inPip) {
             setBarsVisible(top = false, bottom = false)
+            playerWebView.onResume()
+            playerWebView.resumeTimers()
             if (!bgServiceRunning) startOrUpdateBgService()
             setPipVideoOnly(true)
             playerWebView.postDelayed({
-                if (isInPip()) keepPlayingDuringTransition()
+                if (isInPip()) {
+                    playerWebView.onResume()
+                    playerWebView.resumeTimers()
+                    keepPlayingDuringTransition()
+                }
             }, 250)
         } else {
             setPipVideoOnly(false)
@@ -1070,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
         super.onUserLeaveHint()
         if (isMediaPage()) {
             if (!bgServiceRunning) startOrUpdateBgService()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
+            if (isPipEnabled() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
                 setBarsVisible(top = false, bottom = false)
                 setPipVideoOnly(true)
                 runCatching { enterPictureInPictureMode(makePipParams()) }
