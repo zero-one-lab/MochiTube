@@ -72,6 +72,8 @@ object AppPrefs {
     private const val KEY_OLED_BLACK = "oled_black"
     private const val KEY_THEME_ID = "theme_id"
     private const val KEY_APPEARANCE = "appearance_mode"
+    private const val KEY_SPONSORBLOCK = "sponsorblock_enabled"
+    private const val KEY_PREFER_HD = "prefer_hd_enabled"
 
     val THEMES: List<AppTheme> = listOf(
         AppTheme(
@@ -197,5 +199,23 @@ object AppPrefs {
 
     fun setOledBlack(context: Context, enabled: Boolean) {
         setAppearanceMode(context, if (enabled) AppearanceMode.AMOLED else AppearanceMode.DARK)
+    }
+
+    fun isSponsorBlockEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SPONSORBLOCK, true)
+
+    fun setSponsorBlockEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_SPONSORBLOCK, enabled).apply()
+    }
+
+    fun isPreferHdEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PREFER_HD, true)
+
+    fun setPreferHdEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_PREFER_HD, enabled).apply()
     }
 }

@@ -15,8 +15,14 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import kotlin.math.min
 
 class BackgroundPlayService : Service() {
 
@@ -33,13 +39,18 @@ class BackgroundPlayService : Service() {
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
+        const val EXTRA_VIDEO_ID = "extra_video_id"
 
         private const val WAKELOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val thumbExecutor = Executors.newSingleThreadExecutor()
     private var mediaSession: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var brandArt: Bitmap? = null
+    private var videoThumbArt: Bitmap? = null
+    private var lastThumbVideoId: String = ""
     private var currentTitle: String = "MochiTube"
     private var isPlaying: Boolean = true
 
@@ -47,9 +58,7 @@ class BackgroundPlayService : Service() {
         super.onCreate()
         ensureChannel()
         brandArt = runCatching {
-            val id = resources.getIdentifier("ic_mochi_brand", "drawable", packageName)
-                .takeIf { it != 0 } ?: R.mipmap.ic_launcher
-            BitmapFactory.decodeResource(resources, id)
+            BitmapFactory.decodeResource(resources, R.drawable.ic_mochi_brand)
         }.getOrNull()
 
         mediaSession = MediaSession(this, "MochiTubeSession").apply {
@@ -126,6 +135,10 @@ class BackgroundPlayService : Service() {
                 if (intent?.hasExtra(EXTRA_IS_PLAYING) == true) {
                     isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
                 }
+                val incomingVid = intent?.getStringExtra(EXTRA_VIDEO_ID)?.trim().orEmpty()
+                if (incomingVid.isNotEmpty() && incomingVid != lastThumbVideoId) {
+                    loadVideoThumbnail(incomingVid)
+                }
                 if (isPlaying) acquireWakeLock() else releaseWakeLock()
             }
         }
@@ -175,6 +188,49 @@ class BackgroundPlayService : Service() {
         manager?.notify(NOTIF_ID, buildNotification())
     }
 
+    private fun activeArtBitmap(): Bitmap? = videoThumbArt ?: brandArt
+
+    private fun loadVideoThumbnail(videoId: String) {
+        lastThumbVideoId = videoId
+        thumbExecutor.execute {
+            val bmp = try {
+                val url = URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    setRequestProperty("User-Agent", "MochiTube-Android")
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val decoded = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    conn.disconnect()
+                    if (decoded != null) {
+                        val side = min(decoded.width, decoded.height)
+                        val x = (decoded.width - side) / 2
+                        val y = (decoded.height - side) / 2
+                        val cropped = Bitmap.createBitmap(decoded, x, y, side, side)
+                        val scaled = Bitmap.createScaledBitmap(cropped, 256, 256, true)
+                        if (cropped !== decoded && cropped !== scaled) cropped.recycle()
+                        if (decoded !== scaled) decoded.recycle()
+                        scaled
+                    } else null
+                } else {
+                    conn.disconnect()
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (bmp != null && lastThumbVideoId == videoId) {
+                mainHandler.post {
+                    if (lastThumbVideoId == videoId && mediaSession != null) {
+                        videoThumbArt = bmp
+                        refreshNotification()
+                    }
+                }
+            }
+        }
+    }
+
     private fun syncSessionState() {
         val session = mediaSession ?: return
         val allowedActions = PlaybackState.ACTION_PLAY or
@@ -195,7 +251,7 @@ class BackgroundPlayService : Service() {
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, "MochiTube")
-        brandArt?.let { bmp ->
+        activeArtBitmap()?.let { bmp ->
             metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
             metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, bmp)
         }
@@ -261,7 +317,7 @@ class BackgroundPlayService : Service() {
             .setShowActionsInCompactView(0, 1, 2)
         mediaSession?.sessionToken?.let { style.setMediaSession(it) }
 
-        brandArt?.let { builder.setLargeIcon(it) }
+        activeArtBitmap()?.let { builder.setLargeIcon(it) }
 
         return builder
             .setSmallIcon(R.drawable.ic_notif_play)
@@ -299,6 +355,8 @@ class BackgroundPlayService : Service() {
         mediaSession?.release()
         mediaSession = null
         brandArt = null
+        videoThumbArt = null
+        lastThumbVideoId = ""
         super.onDestroy()
     }
 

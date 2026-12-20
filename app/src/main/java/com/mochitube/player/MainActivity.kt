@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var miniStatusDot: View
     private lateinit var miniPlayPauseBtn: ImageButton
     private lateinit var miniCloseBtn: ImageButton
+    private lateinit var speed2xBadge: TextView
 
     private data class TabItem(
         val box: LinearLayout,
@@ -173,8 +174,17 @@ class MainActivity : AppCompatActivity() {
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var draggingVideo = false
+    private var holding2xPortrait = false
+    private var portrait2xTask: Runnable? = null
     private var miniTouchX = 0f
     private var miniTouchY = 0f
+    private var miniSwipingX = false
+
+    private var sleepTimerEndMs = 0L
+    private var sleepEndOfVideo = false
+    private val sleepTimerTask = Runnable { triggerSleepTimer() }
+    private var lastSponsorVideoId = ""
+    private var lastBgVideoId = ""
 
     private val miniOutline = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -424,6 +434,27 @@ class MainActivity : AppCompatActivity() {
         rootFrame.addView(miniBar)
         rootFrame.addView(playerWebView)
         rootFrame.addView(playerLoadingOverlay)
+
+        speed2xBadge = TextView(this).apply {
+            text = "⏩ Tua nhanh 2.0x"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+            elevation = dp(12).toFloat()
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#DD14141C"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply { topMargin = dp(14) }
+        }
+        rootFrame.addView(speed2xBadge)
         setContentView(rootFrame)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { v, insets ->
@@ -455,6 +486,121 @@ class MainActivity : AppCompatActivity() {
         } else {
             browseWebView.restoreState(savedInstanceState)
         }
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun normalizeYoutubeUrl(raw: String): String? {
+        val match = Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE).find(raw.trim())?.value ?: return null
+        val uri = runCatching { Uri.parse(match) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.US) ?: return null
+        if (host == "youtu.be" || host.endsWith(".youtu.be")) {
+            val vid = uri.pathSegments.firstOrNull()?.takeIf { it.length >= 6 } ?: return null
+            val t = uri.getQueryParameter("t")
+            return if (!t.isNullOrBlank()) {
+                "https://m.youtube.com/watch?v=$vid&t=${Uri.encode(t)}"
+            } else {
+                "https://m.youtube.com/watch?v=$vid"
+            }
+        }
+        if (host == "youtube.com" || host.endsWith(".youtube.com")) {
+            return uri.buildUpon().scheme("https").authority("m.youtube.com").build().toString()
+        }
+        return null
+    }
+
+    private fun handleIncomingIntent(inIntent: Intent?) {
+        val intentObj = inIntent ?: return
+        val raw = when (intentObj.action) {
+            Intent.ACTION_VIEW -> intentObj.dataString
+            Intent.ACTION_SEND -> intentObj.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return
+        val target = normalizeYoutubeUrl(raw) ?: return
+        if (target.contains("/watch")) {
+            rootFrame.post { openVideoInPlayer(target) }
+        } else {
+            rootFrame.post {
+                if (playerState == PlayerState.EXPANDED) minimizePlayer()
+                browseWebView.loadUrl(target)
+            }
+        }
+    }
+
+    private fun setVideoPlaybackRate(rate: Float) {
+        val r = String.format(Locale.US, "%.2f", rate)
+        playerWebView.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(v)v.playbackRate=$r;})();",
+            null
+        )
+    }
+
+    private fun loadSponsorBlockForUrl(url: String) {
+        val vid = videoIdFromUrl(url) ?: return
+        if (!AppPrefs.isSponsorBlockEnabled(this)) {
+            playerWebView.evaluateJavascript("window.__mochiSbEnabled=false;window.__mochiSbSegments=[];", null)
+            return
+        }
+        if (vid == lastSponsorVideoId) return
+        lastSponsorVideoId = vid
+        playerWebView.evaluateJavascript("window.__mochiSbEnabled=true;window.__mochiSbSegments=[];window.__mochiSbVid='$vid';", null)
+        SponsorBlockClient.fetchSegmentsJson(vid) { segJson ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (videoIdFromUrl(currentWatchUrl) == vid || lastSponsorVideoId == vid) {
+                    playerWebView.evaluateJavascript(
+                        "(function(){window.__mochiSbEnabled=true;window.__mochiSbVid='$vid';window.__mochiSbSegments=$segJson;window.__mochiSbLastSkip=0;})();",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun setSleepTimerMinutes(minutes: Int) {
+        rootFrame.removeCallbacks(sleepTimerTask)
+        sleepEndOfVideo = false
+        if (minutes <= 0) {
+            sleepTimerEndMs = 0L
+            return
+        }
+        val delayMs = minutes * 60_000L
+        sleepTimerEndMs = System.currentTimeMillis() + delayMs
+        rootFrame.postDelayed(sleepTimerTask, delayMs)
+        Toast.makeText(this, "🌙 Hẹn giờ tắt sau $minutes phút", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun setSleepAtEndOfVideo() {
+        rootFrame.removeCallbacks(sleepTimerTask)
+        sleepTimerEndMs = 0L
+        sleepEndOfVideo = true
+        Toast.makeText(this, "🌙 Sẽ tạm dừng khi hết video này", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun cancelSleepTimer() {
+        rootFrame.removeCallbacks(sleepTimerTask)
+        sleepTimerEndMs = 0L
+        sleepEndOfVideo = false
+    }
+
+    private fun triggerSleepTimer() {
+        cancelSleepTimer()
+        if (hasActiveVideo()) {
+            pauseCurrentVideo()
+            Toast.makeText(this, "🌙 Hẹn giờ tắt: Đã tạm dừng phát", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun sleepTimerSummary(): String {
+        if (sleepEndOfVideo) return "Hết video này"
+        if (sleepTimerEndMs <= 0L) return "Đang tắt"
+        val remainMin = ((sleepTimerEndMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L) + 1L
+        return "Còn ~$remainMin phút"
     }
 
     private fun pauseBrowseWebView() {
@@ -653,7 +799,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            setOnClickListener { expandPlayer() }
+            setOnTouchListener { _, ev -> handleMiniSwipeTouch(ev) }
             addView(miniTitle)
             addView(statusRow)
         }
@@ -891,8 +1037,14 @@ class MainActivity : AppCompatActivity() {
         currentWatchUrl = ""
         lastPlayerInjectedUrl = ""
         miniBar.visibility = View.GONE
+        miniBar.translationX = 0f
+        miniBar.alpha = 1f
         playerWebView.visibility = View.GONE
+        playerWebView.translationX = 0f
         playerWebView.translationY = 0f
+        playerWebView.alpha = 1f
+        lastSponsorVideoId = ""
+        lastBgVideoId = ""
         playerWebView.elevation = 0f
         playerWebView.clipToOutline = false
         playerWebView.outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -1058,6 +1210,63 @@ class MainActivity : AppCompatActivity() {
         private var lastPanTouchX = 0f
         private var lastPanTouchY = 0f
         private var isPinching = false
+        private var isScreenLocked = false
+        private val fs2xTask = Runnable {
+            if (mode == 0 && !isPinching && !isScreenLocked) {
+                mode = 5
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                setVideoPlaybackRate(2.0f)
+                showHud("⏩ Tua nhanh 2.0x", 1f)
+            }
+        }
+        private val lockBtn = TextView(ctx).apply {
+            text = "🔓"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            elevation = dp(14).toFloat()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC14141C"))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL
+            ).apply { leftMargin = dp(16) }
+            setOnClickListener {
+                isScreenLocked = !isScreenLocked
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (isScreenLocked) {
+                    text = "🔒 Mở khóa"
+                    showHud("🔒 Đã khóa cảm ứng", 1f)
+                } else {
+                    text = "🔓"
+                    showHud("🔓 Đã mở khóa cảm ứng", 0f)
+                }
+                scheduleHideHud()
+                showLockBtn()
+            }
+        }
+        private val hideLockBtnTask = Runnable {
+            lockBtn.animate().alpha(0f).setDuration(200).withEndAction { lockBtn.visibility = View.GONE }.start()
+        }
+
+        fun isLocked(): Boolean = isScreenLocked
+
+        fun showLockBtn() {
+            removeCallbacks(hideLockBtnTask)
+            lockBtn.animate().cancel()
+            lockBtn.text = if (isScreenLocked) "🔒 Mở khóa" else "🔓"
+            lockBtn.alpha = 1f
+            lockBtn.visibility = View.VISIBLE
+            lockBtn.bringToFront()
+            postDelayed(hideLockBtnTask, 2800)
+        }
 
         private val hudLabel = TextView(ctx).apply {
             setTextColor(Color.WHITE)
@@ -1276,11 +1485,18 @@ class MainActivity : AppCompatActivity() {
 
         fun attachHudOverlay() {
             if (hudBox.parent == null) addView(hudBox)
+            if (lockBtn.parent == null) addView(lockBtn)
             hudBox.bringToFront()
+            lockBtn.bringToFront()
         }
 
         fun resetZoom() {
             removeCallbacks(hideHudTask)
+            removeCallbacks(hideLockBtnTask)
+            removeCallbacks(fs2xTask)
+            if (mode == 5) setVideoPlaybackRate(1.0f)
+            isScreenLocked = false
+            mode = 0
             currentZoom = 1.0f
             virtualZoom = 1.04f
             panX = 0f
@@ -1322,12 +1538,35 @@ class MainActivity : AppCompatActivity() {
             postDelayed(hideHudTask, 700)
         }
 
+        private fun isTouchOnLockBtn(ev: MotionEvent): Boolean {
+            if (lockBtn.visibility != View.VISIBLE) return false
+            val pad = dp(8)
+            return ev.x >= (lockBtn.left - pad) && ev.x <= (lockBtn.right + pad) &&
+                ev.y >= (lockBtn.top - pad) && ev.y <= (lockBtn.bottom + pad)
+        }
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (isTouchOnLockBtn(ev)) {
+                removeCallbacks(fs2xTask)
+                return super.dispatchTouchEvent(ev)
+            }
+            if (isScreenLocked) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    showLockBtn()
+                    showHud("🔒 Đã khóa • Bấm ổ khóa bên trái để mở", 1f)
+                    scheduleHideHud()
+                }
+                return true
+            }
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.pointerCount == 1) {
+                showLockBtn()
+            }
             scaleDetector.onTouchEvent(ev)
             return super.dispatchTouchEvent(ev)
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (isScreenLocked) return true
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     mode = 0
@@ -1337,22 +1576,34 @@ class MainActivity : AppCompatActivity() {
                     lastPanTouchX = ev.x
                     lastPanTouchY = ev.y
                     lastAppliedVol = -1
+                    removeCallbacks(fs2xTask)
+                    val safeY = downY > dp(42) && downY < (height - dp(56))
+                    if (safeY && !isTouchOnLockBtn(ev)) {
+                        postDelayed(fs2xTask, 420)
+                    }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
+                    removeCallbacks(fs2xTask)
                     if (ev.pointerCount >= 2) {
+                        if (mode == 5) setVideoPlaybackRate(1.0f)
                         mode = 3
                         isPinching = true
                         return true
                     }
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (mode == 5) return true
                     if (ev.pointerCount >= 2 || isPinching) {
+                        removeCallbacks(fs2xTask)
                         mode = 3
                         return true
                     }
                     val safeY = downY > dp(42) && downY < (height - dp(52))
                     val dx = ev.x - downX
                     val dy = ev.y - downY
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        removeCallbacks(fs2xTask)
+                    }
                     if (safeY && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         val isVertical = abs(dy) > abs(dx) * 1.35f
                         val zoomedIn = currentZoom > 1.02f
@@ -1378,17 +1629,30 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(fs2xTask)
+                    if (mode == 5) {
+                        setVideoPlaybackRate(1.0f)
+                        mode = 0
+                        scheduleHideHud()
+                        return true
+                    }
+                }
             }
             return false
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (isScreenLocked) return true
             when (ev.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount >= 2) {
+                    removeCallbacks(fs2xTask)
+                    if (mode == 5) setVideoPlaybackRate(1.0f)
                     mode = 3
                     isPinching = true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (mode == 5) return true
                     if (!isPinching && ev.pointerCount == 1) {
                         if (mode == 1) {
                             val range = (height * 0.65f).coerceAtLeast(1f)
@@ -1433,7 +1697,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (mode == 4) {
+                    removeCallbacks(fs2xTask)
+                    if (mode == 5) {
+                        setVideoPlaybackRate(1.0f)
+                    } else if (mode == 4) {
                         lastSentPanX = panX
                         lastSentPanY = panY
                         applyVideoZoom(currentZoom, panX, panY, smooth = false)
@@ -1447,62 +1714,137 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleMiniSwipeTouch(ev: MotionEvent): Boolean {
+        if (playerState != PlayerState.MINI || isInPip()) return false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                miniTouchX = ev.rawX
+                miniTouchY = ev.rawY
+                miniSwipingX = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - miniTouchX
+                val dy = ev.rawY - miniTouchY
+                if (!miniSwipingX && abs(dx) > dp(14) && abs(dx) > abs(dy) * 1.3f) {
+                    miniSwipingX = true
+                }
+                if (miniSwipingX) {
+                    val alpha = (1f - abs(dx) / dp(220).toFloat()).coerceIn(0.25f, 1f)
+                    miniBar.translationX = dx
+                    miniBar.alpha = alpha
+                    playerWebView.translationX = dx
+                    playerWebView.alpha = alpha
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val dx = ev.rawX - miniTouchX
+                val dy = miniTouchY - ev.rawY
+                if (miniSwipingX) {
+                    miniSwipingX = false
+                    if (abs(dx) > dp(95)) {
+                        val exitX = if (dx > 0) rootFrame.width.toFloat() else -rootFrame.width.toFloat()
+                        miniBar.animate().translationX(exitX).alpha(0f).setDuration(140).start()
+                        playerWebView.animate().translationX(exitX).alpha(0f).setDuration(140).withEndAction {
+                            closePlayer()
+                        }.start()
+                    } else {
+                        miniBar.animate().translationX(0f).alpha(1f).setDuration(140).start()
+                        playerWebView.animate().translationX(0f).alpha(1f).setDuration(140).start()
+                    }
+                } else if (ev.actionMasked == MotionEvent.ACTION_UP && ((abs(dx) < dp(18) && abs(dy) < dp(18)) || dy > dp(24))) {
+                    expandPlayer()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun cancelPortrait2x() {
+        portrait2xTask?.let { playerWebView.removeCallbacks(it) }
+        portrait2xTask = null
+        if (holding2xPortrait) {
+            holding2xPortrait = false
+            setVideoPlaybackRate(1.0f)
+            speed2xBadge.visibility = View.GONE
+        }
+    }
+
     private fun handlePlayerTouch(view: View, ev: MotionEvent): Boolean {
         if (fullScreenView != null || isInPip()) {
             draggingVideo = false
+            cancelPortrait2x()
             return false
         }
         if (playerState == PlayerState.MINI) {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    miniTouchX = ev.x
-                    miniTouchY = ev.y
-                }
-                MotionEvent.ACTION_UP -> {
-                    val dx = abs(ev.x - miniTouchX)
-                    val dy = miniTouchY - ev.y
-                    if ((dx < dp(18) && abs(dy) < dp(18)) || dy > dp(24)) {
-                        expandPlayer()
-                    }
-                }
-            }
-            return true
+            return handleMiniSwipeTouch(ev)
         }
         if (playerState != PlayerState.EXPANDED) {
             draggingVideo = false
+            cancelPortrait2x()
             return false
         }
         val playerBottom = minOf(view.width * 9f / 16f, view.height * 0.45f)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                draggingVideo = ev.y >= 0f && ev.y <= (playerBottom - dp(34))
+                val inVideo = ev.y >= 0f && ev.y <= (playerBottom - dp(34))
+                draggingVideo = inVideo
                 touchStartX = ev.x
                 touchStartY = ev.y
+                cancelPortrait2x()
+                if (inVideo) {
+                    val t = Runnable {
+                        if (playerState == PlayerState.EXPANDED && fullScreenView == null && draggingVideo) {
+                            holding2xPortrait = true
+                            draggingVideo = false
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            setVideoPlaybackRate(2.0f)
+                            speed2xBadge.visibility = View.VISIBLE
+                            speed2xBadge.bringToFront()
+                        }
+                    }
+                    portrait2xTask = t
+                    playerWebView.postDelayed(t, 420)
+                }
             }
-            MotionEvent.ACTION_MOVE -> if (draggingVideo) {
+            MotionEvent.ACTION_MOVE -> {
+                if (holding2xPortrait) return true
                 val dx = abs(ev.x - touchStartX)
                 val dy = ev.y - touchStartY
-                if (dy > dp(18) && dy > dx * 1.35f) {
+                if (dx > dp(12) || abs(dy) > dp(12)) {
+                    portrait2xTask?.let { playerWebView.removeCallbacks(it) }
+                    portrait2xTask = null
+                }
+                if (draggingVideo && dy > dp(18) && dy > dx * 1.35f) {
                     if (browseWebView.visibility != View.VISIBLE || shellColumn.visibility != View.VISIBLE) {
                         resumeBrowseWebView()
                     }
                     view.translationY = ((dy - dp(18)) * 0.5f).coerceAtMost(dp(120).toFloat())
                 }
             }
-            MotionEvent.ACTION_UP -> if (draggingVideo) {
-                val dx = abs(ev.x - touchStartX)
-                val dy = ev.y - touchStartY
-                draggingVideo = false
-                if (dy > dp(65) && dy > dx * 1.35f) {
-                    minimizePlayer()
-                } else {
-                    view.animate().translationY(0f).setDuration(140).withEndAction {
-                        if (playerState == PlayerState.EXPANDED && !draggingVideo) pauseBrowseWebView()
-                    }.start()
+            MotionEvent.ACTION_UP -> {
+                if (holding2xPortrait) {
+                    cancelPortrait2x()
+                    return true
+                }
+                cancelPortrait2x()
+                if (draggingVideo) {
+                    val dx = abs(ev.x - touchStartX)
+                    val dy = ev.y - touchStartY
+                    draggingVideo = false
+                    if (dy > dp(65) && dy > dx * 1.35f) {
+                        minimizePlayer()
+                    } else {
+                        view.animate().translationY(0f).setDuration(140).withEndAction {
+                            if (playerState == PlayerState.EXPANDED && !draggingVideo) pauseBrowseWebView()
+                        }.start()
+                    }
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                val was2x = holding2xPortrait
+                cancelPortrait2x()
                 draggingVideo = false
+                if (was2x) return true
                 view.animate().translationY(0f).setDuration(140).withEndAction {
                     if (playerState == PlayerState.EXPANDED && !draggingVideo) pauseBrowseWebView()
                 }.start()
@@ -1511,9 +1853,7 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
-    @SuppressLint("DiscouragedApi")
-    private fun brandLogoDrawable(): Int =
-        resources.getIdentifier("ic_mochi_brand", "drawable", packageName).takeIf { it != 0 } ?: R.drawable.ic_mochi_logo
+    private fun brandLogoDrawable(): Int = R.drawable.ic_mochi_brand
 
     private fun createHeader(): FrameLayout {
         val box = FrameLayout(this).apply {
@@ -1897,6 +2237,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { sheet.dismiss() }
         }
 
+        var onSyncSleep: (() -> Unit)? = null
+
         fun syncSheetStyles() {
             val t = currentTheme
             val light = isLightMode()
@@ -1996,6 +2338,7 @@ class MainActivity : AppCompatActivity() {
                 setColor(if (light) Color.parseColor("#0F000000") else Color.parseColor("#14FFFFFF"))
                 cornerRadius = dp(20).toFloat()
             }
+            onSyncSleep?.invoke()
         }
 
         fun applyWebThemeLive(reloadBrowse: Boolean = false, reloadPlayer: Boolean = false) {
@@ -2196,6 +2539,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         addToggleRow(
+            "SponsorBlock (Bỏ qua đoạn tài trợ)",
+            "Tự động tua qua đoạn YouTuber đọc quảng cáo giữa video",
+            AppPrefs.isSponsorBlockEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setSponsorBlockEnabled(this, on)
+            lastSponsorVideoId = ""
+            if (hasActiveVideo()) loadSponsorBlockForUrl(currentWatchUrl)
+        }
+
+        addToggleRow(
+            "Ưu tiên chất lượng HD (1080p)",
+            "Tự chọn chất lượng cao nhất lên đến 1080p khi mở video",
+            AppPrefs.isPreferHdEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setPreferHdEnabled(this, on)
+            if (hasActiveVideo()) applyPlayerScripts(playerWebView, force = true)
+        }
+
+        addToggleRow(
             "Ẩn YouTube Shorts",
             "Ẩn mục Shorts ở Trang chủ và thanh điều hướng",
             AppPrefs.isHideShorts(this),
@@ -2221,6 +2585,82 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(settingsCard)
+
+        val sleepTitle = sectionHeader("HẸN GIỜ TẮT • ${sleepTimerSummary()}")
+        root.addView(sleepTitle)
+
+        val sleepBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(42)
+            ).apply { bottomMargin = dp(12) }
+        }
+        val sleepOptions = listOf(
+            Pair("Tắt", 0),
+            Pair("15p", 15),
+            Pair("30p", 30),
+            Pair("45p", 45),
+            Pair("60p", 60),
+            Pair("Hết video", -1)
+        )
+        val sleepBtns = mutableListOf<Pair<Int, TextView>>()
+        fun styleSleepBar() {
+            val light = isLightMode()
+            val accent = currentTheme.accentColor(light)
+            val onAccent = currentTheme.onAccentColor(light)
+            val secondaryTxt = secondaryTextCol()
+            sleepTitle.text = "HẸN GIỜ TẮT • ${sleepTimerSummary()}"
+            sleepBar.background = GradientDrawable().apply {
+                setColor(themeCardBg())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), hairlineCol())
+            }
+            sleepBtns.forEach { (opt, tv) ->
+                val active = when (opt) {
+                    0 -> !sleepEndOfVideo && sleepTimerEndMs <= 0L
+                    -1 -> sleepEndOfVideo
+                    else -> false
+                }
+                tv.setTextColor(if (active) onAccent else secondaryTxt)
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (active) {
+                    GradientDrawable().apply {
+                        setColor(accent)
+                        cornerRadius = dp(11).toFloat()
+                    }
+                } else {
+                    null
+                }
+            }
+        }
+        sleepOptions.forEach { (label, mins) ->
+            val tv = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener {
+                    when (mins) {
+                        0 -> {
+                            cancelSleepTimer()
+                            Toast.makeText(this@MainActivity, "Đã tắt hẹn giờ", Toast.LENGTH_SHORT).show()
+                        }
+                        -1 -> setSleepAtEndOfVideo()
+                        else -> setSleepTimerMinutes(mins)
+                    }
+                    styleSleepBar()
+                }
+            }
+            sleepBtns.add(Pair(mins, tv))
+            sleepBar.addView(tv)
+        }
+        onSyncSleep = { styleSleepBar() }
+        styleSleepBar()
+        root.addView(sleepBar)
+
         root.addView(updateBtn)
         root.addView(closeBtn)
 
@@ -2424,12 +2864,38 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onSponsorSkipped(category: String) {
+            if (!isPlayer) return
+            runOnUiThread {
+                val msg = when (category) {
+                    "selfpromo" -> "⚡ Đã bỏ qua đoạn tự quảng bá"
+                    "interaction" -> "⚡ Đã bỏ qua đoạn nhắc tương tác"
+                    else -> "⚡ Đã bỏ qua đoạn tài trợ"
+                }
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun onVideoEnded() {
+            if (!isPlayer) return
+            runOnUiThread {
+                if (sleepEndOfVideo) triggerSleepTimer()
+            }
+        }
+
+        @JavascriptInterface
         fun onUrlChanged(url: String) {
             if (!url.startsWith("http")) return
             runOnUiThread {
                 if (isPlayer) {
                     if (url.contains("/watch")) {
                         currentWatchUrl = url
+                        loadSponsorBlockForUrl(url)
+                        val newVid = videoIdFromUrl(url) ?: ""
+                        if (newVid.isNotEmpty() && newVid != lastBgVideoId && (isInPip() || bgServiceRunning)) {
+                            refreshPipAndNotification()
+                        }
                         if (pendingNavUrl.isNotEmpty() && videoIdFromUrl(url) == videoIdFromUrl(pendingNavUrl)) {
                             cancelNavFallback()
                             applyPlayerScripts(playerWebView, force = true)
@@ -2529,9 +2995,27 @@ class MainActivity : AppCompatActivity() {
             ),
             null
         )
+        val preferHd = AppPrefs.isPreferHdEnabled(this)
+        val sbEnabled = AppPrefs.isSponsorBlockEnabled(this)
+        if (url.contains("/watch")) loadSponsorBlockForUrl(url)
         val bridgeJs = "(function(){" +
+            "window.__mochiPreferHd=$preferHd;" +
+            "window.__mochiSbEnabled=$sbEnabled;" +
             "window.__mochiUnmuteUntil=Date.now()+4500;" +
             "window.__mochiReadySentFor='';" +
+            "var applyPreferHd=function(){" +
+            "if(!window.__mochiPreferHd)return;" +
+            "if(window.__mochiHdDoneFor===location.href)return;" +
+            "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+            "if(!mp||typeof mp.getAvailableQualityLevels!=='function')return;" +
+            "try{var lv=mp.getAvailableQualityLevels();if(!lv||!lv.length)return;" +
+            "var prefs=['hd1080','hd720','large'];var pick=null;" +
+            "for(var i=0;i<prefs.length;i++){if(lv.indexOf(prefs[i])!==-1){pick=prefs[i];break;}}" +
+            "if(pick){window.__mochiHdDoneFor=location.href;" +
+            "if(typeof mp.setPlaybackQualityRange==='function')mp.setPlaybackQualityRange(pick,pick);" +
+            "if(typeof mp.setPlaybackQuality==='function')mp.setPlaybackQuality(pick);}" +
+            "}catch(e){}};" +
+            "window.__mochiApplyHd=applyPreferHd;" +
             "var reportAspect=function(v){if(v&&v.videoWidth>0&&v.videoHeight>0&&window.MochiBridge){var r=v.videoWidth/v.videoHeight;if(Math.abs((window.__mochiLastRatio||0)-r)>0.02){window.__mochiLastRatio=r;window.MochiBridge.onVideoAspect(r);}}};" +
             "var unpinChips=function(){" +
             "var chips=document.querySelectorAll('ytm-related-chip-cloud-renderer,.related-chips-slot-wrapper,ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,chip-bar-view-model,ytm-chip-bar-view-model');" +
@@ -2609,12 +3093,14 @@ class MainActivity : AppCompatActivity() {
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
             "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();var v=document.querySelector('video');if(!v)return;" +
             "if(!v.__mochiBound){v.__mochiBound=true;" +
-            "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
-            "v.addEventListener('playing',function(){window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
-            "v.addEventListener('loadedmetadata',function(){window.__mochiReportAspect(v);window.__mochiNotifyReady();});" +
+            "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
+            "v.addEventListener('playing',function(){window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
+            "v.addEventListener('loadedmetadata',function(){window.__mochiReportAspect(v);if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();});" +
             "v.addEventListener('loadeddata',function(){window.__mochiReportAspect(v);window.__mochiForceUnmute();window.__mochiNotifyReady();});" +
-            "v.addEventListener('canplay',function(){window.__mochiReportAspect(v);window.__mochiForceUnmute();window.__mochiNotifyReady();});" +
+            "v.addEventListener('canplay',function(){window.__mochiReportAspect(v);window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();});" +
             "v.addEventListener('volumechange',function(){if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();});" +
+            "v.addEventListener('timeupdate',function(){if(!window.__mochiSbEnabled)return;var segs=window.__mochiSbSegments;if(!segs||!segs.length)return;var t=v.currentTime;var now=Date.now();if(now-(window.__mochiSbLastSkip||0)<2500)return;for(var k=0;k<segs.length;k++){var s=segs[k];if(t>=s[0]&&t<s[1]-0.4){window.__mochiSbLastSkip=now;v.currentTime=s[1];if(window.MochiBridge&&window.MochiBridge.onSponsorSkipped)window.MochiBridge.onSponsorSkipped(s[2]||'sponsor');break;}}});" +
+            "v.addEventListener('ended',function(){if(window.MochiBridge&&window.MochiBridge.onVideoEnded)window.MochiBridge.onVideoEnded();});" +
             "v.addEventListener('pause',function(){push(false);});}" +
             "window.__mochiReportAspect(v);" +
             "push(!v.paused);};" +
@@ -2922,6 +3408,9 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    fullScreenView != null && fullScreenHost?.isLocked() == true -> {
+                        fullScreenHost?.showLockBtn()
+                    }
                     fullScreenView != null -> leaveFullscreen()
                     playerState == PlayerState.EXPANDED -> minimizePlayer()
                     searchHeader.visibility == View.VISIBLE -> hideSearchBar()
@@ -3008,6 +3497,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelSleepTimer()
+        cancelPortrait2x()
         dismissSettingsSheet()
         cancelNavFallback()
         hidePlayerLoadingMaskImmediate()
@@ -3021,10 +3512,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun startOrUpdateBgService() {
         bgServiceRunning = true
+        val vid = videoIdFromUrl(currentWatchUrl) ?: ""
+        lastBgVideoId = vid
         val intent = Intent(this, BackgroundPlayService::class.java).apply {
             action = BackgroundPlayService.ACTION_UPDATE
             putExtra(BackgroundPlayService.EXTRA_TITLE, currentTitle)
             putExtra(BackgroundPlayService.EXTRA_IS_PLAYING, isMediaPlaying)
+            putExtra(BackgroundPlayService.EXTRA_VIDEO_ID, vid)
         }
         runCatching { ContextCompat.startForegroundService(this, intent) }
     }

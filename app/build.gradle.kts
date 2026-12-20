@@ -27,6 +27,15 @@ android {
                 keyPassword = "mochitube_pass"
             }
         }
+        create("release") {
+            val ks = file("mochitube.jks")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "mochitube_pass"
+                keyAlias = "mochitube"
+                keyPassword = "mochitube_pass"
+            }
+        }
     }
 
     buildFeatures {
@@ -35,7 +44,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

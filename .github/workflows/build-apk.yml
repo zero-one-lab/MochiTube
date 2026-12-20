@@ -27,15 +27,15 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build Release APK
+        run: gradle assembleRelease --stacktrace
 
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          cp app/build/outputs/apk/debug/app-debug.apk MochiTube.apk
+          cp app/build/outputs/apk/release/app-release.apk MochiTube.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" MochiTube.apk --clobber
           else
