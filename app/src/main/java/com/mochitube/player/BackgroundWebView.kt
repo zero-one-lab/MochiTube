@@ -12,7 +12,7 @@ class BackgroundWebView @JvmOverloads constructor(
 ) : WebView(context, attrs, defStyleAttr) {
 
     override fun onWindowVisibilityChanged(visibility: Int) {
-        if (visibility != View.GONE) {
+        if (visibility == View.VISIBLE) {
             super.onWindowVisibilityChanged(View.VISIBLE)
         }
     }
