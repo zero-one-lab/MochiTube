@@ -2635,6 +2635,9 @@ class MainActivity : AppCompatActivity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { s.isAlgorithmicDarkeningAllowed = false }
+        }
         s.userAgentString = s.userAgentString.replace("; wv", "")
     }
 

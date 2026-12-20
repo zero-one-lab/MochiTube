@@ -47,66 +47,94 @@ object AdBlockScripts {
         val outlineHex = if (isLight) "rgba(0,0,0,0.12)" else "rgba(255,255,255,0.14)"
         val lightForceRules = if (isLight) {
             """
-            ytm-browse, ytm-search, ytm-single-column-watch-next-results-renderer,
-            ytm-engagement-panel-section-list-renderer, ytm-engagement-panel-title-header-renderer,
-            ytm-watch-metadata, ytm-slim-video-information-renderer, ytm-slim-owner-renderer,
-            ytm-comment-renderer, ytm-comment-thread-renderer,
-            .media-item-headline, .media-item-headline span,
-            .compact-media-item-headline, .compact-media-item-headline span,
-            .slim-video-information-title, .slim-video-information-title span,
-            .yt-core-attributed-string {
+            html body ytm-browse, html body ytm-search,
+            html body ytm-single-column-watch-next-results-renderer,
+            html body ytm-engagement-panel-section-list-renderer,
+            html body ytm-engagement-panel-title-header-renderer,
+            html body ytm-watch-metadata, html body ytm-slim-video-information-renderer,
+            html body ytm-slim-owner-renderer,
+            html body ytm-comment-renderer, html body ytm-comment-thread-renderer,
+            html body ytm-browse h1, html body ytm-browse h2, html body ytm-browse h3, html body ytm-browse h4,
+            html body ytm-browse h3 *, html body ytm-browse h4 *,
+            html body ytm-browse a[href*="/watch"], html body ytm-browse a[href*="/watch"] *,
+            html body ytm-browse yt-lockup-metadata-view-model, html body ytm-browse yt-lockup-metadata-view-model *,
+            html body ytm-search h3, html body ytm-search h3 *, html body ytm-search a[href*="/watch"] *,
+            html body ytm-search yt-lockup-metadata-view-model *,
+            html body ytm-single-column-watch-next-results-renderer h1,
+            html body ytm-single-column-watch-next-results-renderer h2,
+            html body ytm-single-column-watch-next-results-renderer h3,
+            html body ytm-single-column-watch-next-results-renderer h3 *,
+            html body ytm-single-column-watch-next-results-renderer a[href*="/watch"] *,
+            html body ytm-single-column-watch-next-results-renderer yt-lockup-metadata-view-model *,
+            html body ytm-engagement-panel-section-list-renderer h2,
+            html body ytm-engagement-panel-section-list-renderer span,
+            html body ytm-engagement-panel-section-list-renderer p,
+            html body ytm-engagement-panel-section-list-renderer a,
+            html body .media-item-headline, html body .media-item-headline *,
+            html body .compact-media-item-headline, html body .compact-media-item-headline *,
+            html body .slim-video-information-title, html body .slim-video-information-title *,
+            html body .yt-core-attributed-string {
                 color: #14141C !important;
             }
-            .media-item-metadata, .media-item-metadata span,
-            .compact-media-item-metadata-content, .ytm-badge-and-byline-item-byline,
-            ytm-badge-and-byline-renderer, .subhead, .secondary-text {
-                color: #5E5E70 !important;
+            html body ytm-browse yt-content-metadata-view-model,
+            html body ytm-browse yt-content-metadata-view-model *,
+            html body ytm-search yt-content-metadata-view-model *,
+            html body ytm-single-column-watch-next-results-renderer yt-content-metadata-view-model *,
+            html body .media-item-metadata, html body .media-item-metadata *,
+            html body .compact-media-item-metadata-content, html body .compact-media-item-metadata-content *,
+            html body .ytm-badge-and-byline-item-byline,
+            html body ytm-badge-and-byline-renderer, html body ytm-badge-and-byline-renderer *,
+            html body .subhead, html body .secondary-text {
+                color: #555566 !important;
             }
-            ytm-browse c3-icon, ytm-browse yt-icon, ytm-browse svg,
-            ytm-search c3-icon, ytm-search yt-icon, ytm-search svg,
-            ytm-single-column-watch-next-results-renderer c3-icon,
-            ytm-single-column-watch-next-results-renderer yt-icon,
-            ytm-engagement-panel-section-list-renderer c3-icon,
-            ytm-engagement-panel-section-list-renderer yt-icon,
-            ytm-menu-renderer svg, .menu-button svg {
+            html body ytm-browse c3-icon, html body ytm-browse yt-icon, html body ytm-browse svg,
+            html body ytm-search c3-icon, html body ytm-search yt-icon, html body ytm-search svg,
+            html body ytm-single-column-watch-next-results-renderer c3-icon,
+            html body ytm-single-column-watch-next-results-renderer yt-icon,
+            html body ytm-engagement-panel-section-list-renderer c3-icon,
+            html body ytm-engagement-panel-section-list-renderer yt-icon,
+            html body ytm-menu-renderer svg, html body .menu-button svg {
                 color: #14141C !important;
                 fill: #14141C !important;
             }
-            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
-            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline {
+            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
+            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline {
                 background-color: rgba(0,0,0,0.06) !important;
                 color: #14141C !important;
             }
-            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
-            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline * {
+            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
+            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline * {
                 color: #14141C !important;
                 fill: #14141C !important;
             }
-            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled {
+            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled {
                 background-color: #14141C !important;
                 color: #FFFFFF !important;
             }
-            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled * {
+            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled * {
                 color: #FFFFFF !important;
                 fill: #FFFFFF !important;
             }
-            .yt-badge-shape--thumbnail-default,
-            .yt-badge-shape--thumbnail-default *,
-            ytm-thumbnail-overlay-time-status-renderer,
-            ytm-thumbnail-overlay-time-status-renderer *,
-            .badge-shape-wiz--thumbnail-default,
-            .badge-shape-wiz--thumbnail-default *,
-            .media-item-thumbnail-container *,
-            .media-item-thumbnail-container svg,
-            #player-container-id *,
-            .player-container * {
+            html body yt-thumbnail-view-model *, html body yt-thumbnail-view-model svg,
+            html body ytm-thumbnail-cover *, html body ytm-thumbnail-cover svg,
+            html body .media-item-thumbnail-container *, html body .media-item-thumbnail-container svg,
+            html body ytm-media-item-thumbnail-overlay *, html body ytm-media-item-thumbnail-overlay svg,
+            html body .ytm-inline-player-controls *, html body .ytm-inline-player-controls svg,
+            html body .inline-player-overlay *, html body .inline-player-overlay svg,
+            html body ytm-thumbnail-overlay-toggle-button-renderer *, html body ytm-thumbnail-overlay-toggle-button-renderer svg,
+            html body .yt-badge-shape--thumbnail-default, html body .yt-badge-shape--thumbnail-default *,
+            html body ytm-thumbnail-overlay-time-status-renderer, html body ytm-thumbnail-overlay-time-status-renderer *,
+            html body thumbnail-overlay-badge-view-model *, html body yt-thumbnail-overlay-badge-view-model *,
+            html body .badge-shape-wiz--thumbnail-default, html body .badge-shape-wiz--thumbnail-default *,
+            html body #player-container-id *, html body #player-container-id svg,
+            html body .player-container *, html body .player-container svg {
                 color: #FFFFFF !important;
                 fill: #FFFFFF !important;
             }
-            ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
-            ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
-            chip-shape[aria-selected="true"] button *,
-            button.ytChipShapeActive * {
+            html body ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
+            html body ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
+            html body chip-shape[aria-selected="true"] button *,
+            html body button.ytChipShapeActive * {
                 color: $onAccentHex !important;
                 fill: $onAccentHex !important;
             }
@@ -181,8 +209,8 @@ object AdBlockScripts {
                 if (!css) {
                     css = document.createElement('style');
                     css.id = 'mochi-core-css';
-                    (document.head || document.documentElement).appendChild(css);
                 }
+                (document.head || document.documentElement).appendChild(css);
                 css.textContent = `
                     ytm-mobile-topbar-renderer,
                     header.mobile-topbar-header,
