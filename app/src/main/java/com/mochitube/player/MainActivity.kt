@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
@@ -256,7 +257,7 @@ class MainActivity : AppCompatActivity() {
     private fun playCurrentVideo() {
         isMediaPlaying = true
         playerWebView.evaluateJavascript(
-            "(function(){window.__mochiManualPause=false;window.__mochiResumeTries=0;var v=document.querySelector('video');if(v){v.play().catch(function(){});}})();",
+            "(function(){window.__mochiManualPause=false;var v=document.querySelector('video');if(v){v.play().catch(function(){});}})();",
             null
         )
         refreshPipAndNotification()
@@ -265,7 +266,7 @@ class MainActivity : AppCompatActivity() {
     private fun pauseCurrentVideo() {
         isMediaPlaying = false
         playerWebView.evaluateJavascript(
-            "(function(){window.__mochiManualPause=true;var v=document.querySelector('video');if(v){v.pause();}})();",
+            "(function(){window.__mochiManualPause=true;var v=document.querySelector('video');if(v){if(window.__mochiOrigPause){window.__mochiOrigPause.call(v);}else{v.pause();}}})();",
             null
         )
         refreshPipAndNotification()
@@ -276,7 +277,6 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function(){
                 window.__mochiManualPause=false;
-                window.__mochiResumeTries=0;
                 var selectors=[
                     'button.ytp-next-button',
                     'a.ytp-next-button',
@@ -313,7 +313,6 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function(){
                 window.__mochiManualPause=false;
-                window.__mochiResumeTries=0;
                 var v=document.querySelector('video');
                 if(v && v.currentTime>3){
                     v.currentTime=0;
@@ -340,7 +339,7 @@ class MainActivity : AppCompatActivity() {
         refreshPipAndNotification()
     }
 
-    private fun keepPlayingIfNotPaused() {
+    private fun keepPlayingOnceIfNeeded() {
         if (!isMediaPage()) return
         playerWebView.evaluateJavascript(
             "(function(){if(window.__mochiManualPause)return;var v=document.querySelector('video');if(v && v.paused && !v.ended){v.play().catch(function(){});}})();",
@@ -754,22 +753,18 @@ class MainActivity : AppCompatActivity() {
             """
             (function(){
                 window.__mochiInPip=true;
-                window.__mochiResumeTries=0;
                 window.scrollTo(0,0);
                 var s=document.getElementById('mochi-pip-css');
                 if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}
                 s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';
-                window.dispatchEvent(new Event('resize'));
             })();
             """.trimIndent()
         } else {
             """
             (function(){
                 window.__mochiInPip=false;
-                window.__mochiResumeTries=0;
                 var s=document.getElementById('mochi-pip-css');
                 if(s)s.remove();
-                window.dispatchEvent(new Event('resize'));
             })();
             """.trimIndent()
         }
@@ -846,9 +841,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun injectEarlyShield(view: WebView?) {
+        val shieldJs = """
+            (function(){
+                if(window.__mochiShieldReady)return;
+                window.__mochiShieldReady=true;
+                try{
+                    Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});
+                    Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});
+                    Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});
+                    Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});
+                    document.hasFocus=function(){return true;};
+                }catch(e){}
+                ['visibilitychange','webkitvisibilitychange','pagehide','freeze','blur'].forEach(function(ev){
+                    window.addEventListener(ev,function(e){e.stopImmediatePropagation();},true);
+                    document.addEventListener(ev,function(e){e.stopImmediatePropagation();},true);
+                });
+                var origPause=HTMLMediaElement.prototype.pause;
+                window.__mochiOrigPause=origPause;
+                HTMLMediaElement.prototype.pause=function(){
+                    if((window.__mochiInBg || window.__mochiInPip) && !window.__mochiManualPause){
+                        return;
+                    }
+                    return origPause.apply(this,arguments);
+                };
+            })();
+        """.trimIndent()
+        view?.evaluateJavascript(shieldJs, null)
+    }
+
     private fun applyAllScripts(view: WebView?, force: Boolean = false) {
         val url = view?.url ?: activeUrl
         if (!url.contains("youtube.com", ignoreCase = true)) return
+        injectEarlyShield(view)
         if (!force && url == lastInjectedUrl) return
         lastInjectedUrl = url
 
@@ -865,7 +890,6 @@ class MainActivity : AppCompatActivity() {
             (function(){
                 if(window.__mochiMediaBridgeReady)return;
                 window.__mochiMediaBridgeReady=true;
-                window.__mochiResumeTries=0;
                 var pushState=function(playing){
                     var t=document.title||'MochiTube';
                     if(window.__mochiLastT===t && window.__mochiLastP===playing)return;
@@ -882,29 +906,13 @@ class MainActivity : AppCompatActivity() {
                             window.__mochiManualPause=false;
                             pushState(true);
                         });
-                        v.addEventListener('playing',function(){
-                            setTimeout(function(){
-                                if(!v.paused)window.__mochiResumeTries=0;
-                            },2500);
-                            pushState(true);
-                        });
                         v.addEventListener('pause',function(){
-                            var keepAlive=(window.__mochiInPip || window.__mochiInBg);
-                            if(keepAlive && !window.__mochiManualPause && !v.ended && window.__mochiResumeTries<6){
-                                window.__mochiResumeTries++;
-                                setTimeout(function(){
-                                    if(!window.__mochiManualPause && v.paused && !v.ended){
-                                        v.play().catch(function(){});
-                                    }
-                                },260);
-                                return;
-                            }
                             pushState(false);
                         });
                     }
                     pushState(!v.paused);
                 };
-                setInterval(bindVideo,2500);
+                setInterval(bindVideo,3000);
                 bindVideo();
             })();
         """.trimIndent()
@@ -939,6 +947,13 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             return super.shouldInterceptRequest(view, req)
+        }
+
+        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            if (url?.contains("youtube.com", ignoreCase = true) == true) {
+                injectEarlyShield(view)
+            }
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
@@ -1042,8 +1057,8 @@ class MainActivity : AppCompatActivity() {
             if (!bgServiceRunning) startOrUpdateBgService()
             setPipVideoOnly(true)
             playerWebView.postDelayed({
-                if (isInPip()) keepPlayingIfNotPaused()
-            }, 350)
+                if (isInPip()) keepPlayingOnceIfNeeded()
+            }, 400)
         } else {
             setPipVideoOnly(false)
             syncChrome(playerWebView.url ?: activeUrl)
@@ -1053,7 +1068,8 @@ class MainActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (isMediaPage()) {
-            playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiResumeTries=0;", null)
+            val pipFlag = if (isPipEnabled()) "true" else "false"
+            playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiInPip=$pipFlag;", null)
             if (!bgServiceRunning) startOrUpdateBgService()
             if (isPipEnabled() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
                 setBarsVisible(top = false, bottom = false)
@@ -1068,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
         playerWebView.resumeTimers()
         if (!isInPip()) {
             stopBgService()
-            playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;window.__mochiResumeTries=0;", null)
+            playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;", null)
         }
         UpdateChecker.resumePendingInstallIfAllowed(this)
     }
