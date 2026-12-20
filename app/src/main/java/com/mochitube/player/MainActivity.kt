@@ -23,6 +23,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.text.TextUtils
@@ -36,6 +37,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -69,6 +71,8 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.ByteArrayInputStream
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -109,6 +113,7 @@ class MainActivity : AppCompatActivity() {
     private var lastPlayerInjectedUrl = ""
     private var currentWatchUrl = ""
     private var currentTitle = "MochiTube"
+    private var currentVideoAspect = 16f / 9f
     private var playerState = PlayerState.HIDDEN
     private var isMediaPlaying = false
     private var bgServiceRunning = false
@@ -599,12 +604,34 @@ class MainActivity : AppCompatActivity() {
         if (bgServiceRunning || isInPip()) startOrUpdateBgService()
     }
 
-    private fun applyVideoZoom(scale: Float) {
-        val js = if (scale in 0.99f..1.01f) {
-            "(function(){var v=document.querySelector('#movie_player video')||document.querySelector('video');if(v){v.style.removeProperty('transform');v.style.removeProperty('transform-origin');}})();"
+    private fun applyVideoZoom(scale: Float, smooth: Boolean = false, immediateClear: Boolean = false) {
+        val js = if (immediateClear) {
+            "(function(){" +
+                "var d=document.documentElement;" +
+                "d.style.removeProperty('--mochi-zoom');" +
+                "d.style.removeProperty('--mochi-zoom-tr');" +
+                "var st=document.getElementById('mochi-zoom-css');" +
+                "if(st)st.remove();" +
+                "})();"
+        } else if (scale in 0.99f..1.01f) {
+            val tr = if (smooth) "transform 0.20s cubic-bezier(0.2,0.8,0.2,1)" else "transform 0.04s linear"
+            "(function(){" +
+                "var d=document.documentElement;" +
+                "d.style.setProperty('--mochi-zoom-tr','$tr');" +
+                "d.style.setProperty('--mochi-zoom','1');" +
+                "setTimeout(function(){if(d.style.getPropertyValue('--mochi-zoom')==='1'){var st=document.getElementById('mochi-zoom-css');if(st)st.remove();d.style.removeProperty('--mochi-zoom');d.style.removeProperty('--mochi-zoom-tr');}},230);" +
+                "})();"
         } else {
             val s = String.format(Locale.US, "%.3f", scale)
-            "(function(){var v=document.querySelector('#movie_player video')||document.querySelector('video');if(v){var c=v.closest('.html5-video-container');if(c)c.style.removeProperty('overflow');v.style.setProperty('transform-origin','center center','important');v.style.setProperty('transform','scale($s)','important');}})();"
+            val tr = if (smooth) "transform 0.22s cubic-bezier(0.2,0.8,0.2,1)" else "transform 0.04s linear"
+            "(function(){" +
+                "var d=document.documentElement;" +
+                "var st=document.getElementById('mochi-zoom-css');" +
+                "if(!st){st=document.createElement('style');st.id='mochi-zoom-css';(document.head||document.documentElement).appendChild(st);" +
+                "st.textContent='#movie_player video,video.html5-main-video,video{transform:scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;will-change:transform!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
+                "d.style.setProperty('--mochi-zoom-tr','$tr');" +
+                "d.style.setProperty('--mochi-zoom','$s');" +
+                "})();"
         }
         playerWebView.evaluateJavascript(js, null)
     }
@@ -616,6 +643,7 @@ class MainActivity : AppCompatActivity() {
         private val barWidth = dp(124)
 
         private var mode = 0
+        private var aspectMode = 0
         private var downX = 0f
         private var downY = 0f
         private var startVal = 0f
@@ -623,8 +651,9 @@ class MainActivity : AppCompatActivity() {
         private var currentBrightness = -1f
         private var rawZoom = 1f
         private var lastSentZoom = 1f
+        private var lastZoomSendMs = 0L
         private var isPinching = false
-        private var lastScaleEvTime = -1L
+        private var lastScaleEv: MotionEvent? = null
 
         private val hudLabel = TextView(ctx).apply {
             setTextColor(Color.WHITE)
@@ -670,6 +699,33 @@ class MainActivity : AppCompatActivity() {
             hudBox.animate().alpha(0f).setDuration(220).withEndAction { hudBox.visibility = View.GONE }.start()
         }
 
+        private val aspectBtn = TextView(ctx).apply {
+            text = "🎬 Gốc"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#B3141414"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            ).apply {
+                leftMargin = dp(18)
+                topMargin = dp(16)
+            }
+            setOnClickListener { cycleAspectMode() }
+        }
+        private val hideAspectBtnTask = Runnable {
+            aspectBtn.animate().alpha(0f).setDuration(240).withEndAction { aspectBtn.visibility = View.GONE }.start()
+        }
+
         private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 isPinching = true
@@ -678,43 +734,102 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                rawZoom = (rawZoom * detector.scaleFactor).coerceIn(0.6f, 3.0f)
+                val factor = detector.scaleFactor.coerceIn(0.88f, 1.14f)
+                rawZoom = (rawZoom * factor).coerceIn(0.6f, 3.0f)
                 val shown = if (rawZoom in 0.96f..1.04f) 1.0f else rawZoom
-                if (abs(shown - lastSentZoom) >= 0.015f || (shown == 1.0f && lastSentZoom != 1.0f)) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastZoomSendMs >= 20L && (abs(shown - lastSentZoom) >= 0.008f || (shown == 1.0f && lastSentZoom != 1.0f))) {
+                    lastZoomSendMs = now
                     lastSentZoom = shown
-                    applyVideoZoom(shown)
+                    applyVideoZoom(shown, smooth = false)
                 }
-                val label = if (shown == 1.0f) "🔍 1.0x (Mặc định)" else String.format(Locale.US, "🔍 %.2fx", shown)
+                aspectMode = if (shown == 1.0f) 0 else -1
+                aspectBtn.text = if (shown == 1.0f) "🎬 Gốc" else String.format(Locale.US, "🎬 %.2fx", shown)
+                val label = if (shown == 1.0f) "🔍 1.0x (Gốc)" else String.format(Locale.US, "🔍 %.2fx", shown)
                 val pct = ((shown - 0.6f) / 2.4f).coerceIn(0f, 1f)
                 showHud(label, pct)
                 return true
             }
 
             override fun onScaleEnd(detector: ScaleGestureDetector) {
-                if (rawZoom in 0.96f..1.04f) {
-                    rawZoom = 1.0f
-                    lastSentZoom = 1.0f
-                    applyVideoZoom(1.0f)
-                }
+                val finalZoom = if (rawZoom in 0.95f..1.05f) 1.0f else rawZoom
+                rawZoom = finalZoom
+                lastSentZoom = finalZoom
+                applyVideoZoom(finalZoom, smooth = true)
+                aspectMode = if (finalZoom == 1.0f) 0 else -1
+                aspectBtn.text = if (finalZoom == 1.0f) "🎬 Gốc" else String.format(Locale.US, "🎬 %.2fx", finalZoom)
                 scheduleHideHud()
             }
         })
 
         fun attachHudOverlay() {
+            if (aspectBtn.parent == null) addView(aspectBtn)
             if (hudBox.parent == null) addView(hudBox)
+            aspectBtn.bringToFront()
             hudBox.bringToFront()
+            showAspectBtnTemporary()
         }
 
         fun resetZoom() {
             removeCallbacks(hideHudTask)
+            removeCallbacks(hideAspectBtnTask)
+            aspectMode = 0
             rawZoom = 1.0f
             lastSentZoom = 1.0f
-            applyVideoZoom(1.0f)
+            applyVideoZoom(1.0f, immediateClear = true)
+        }
+
+        private fun showAspectBtnTemporary() {
+            removeCallbacks(hideAspectBtnTask)
+            aspectBtn.animate().cancel()
+            aspectBtn.alpha = 0.92f
+            aspectBtn.visibility = View.VISIBLE
+            aspectBtn.bringToFront()
+            postDelayed(hideAspectBtnTask, 3500)
+        }
+
+        private fun computePresetScales(): Pair<Float, Float> {
+            val dm = resources.displayMetrics
+            val w = if (width > 0) width.toFloat() else dm.widthPixels.toFloat()
+            val h = if (height > 0) height.toFloat() else dm.heightPixels.toFloat()
+            val screenRatio = (max(w, h) / min(w, h).coerceAtLeast(1f)).coerceIn(1.33f, 2.6f)
+            val videoRatio = currentVideoAspect.coerceIn(0.5f, 2.8f)
+            return if (videoRatio >= 2.05f) {
+                val fill = max(videoRatio / screenRatio, screenRatio / videoRatio).coerceIn(1.08f, 1.38f)
+                val cinema = (fill * 1.12f).coerceIn(1.22f, 1.55f)
+                Pair(fill, cinema)
+            } else {
+                val fill = max(screenRatio / videoRatio, videoRatio / screenRatio).coerceIn(1.16f, 1.48f)
+                val cinema = max(fill * 1.12f, 1.38f).coerceAtMost(1.65f)
+                Pair(fill, cinema)
+            }
+        }
+
+        private fun cycleAspectMode() {
+            val (fillScale, cinemaScale) = computePresetScales()
+            aspectMode = when (aspectMode) {
+                0 -> 1
+                1 -> 2
+                else -> 0
+            }
+            val (scale, btnText, hudText) = when (aspectMode) {
+                1 -> Triple(fillScale, "🎬 Tràn viền", String.format(Locale.US, "📺 Tràn viền (%.2fx)", fillScale))
+                2 -> Triple(cinemaScale, "🎬 Phim rạp", String.format(Locale.US, "🎬 Phim rạp 21:9 (%.2fx)", cinemaScale))
+                else -> Triple(1.0f, "🎬 Gốc", "🔍 1.0x (Gốc)")
+            }
+            rawZoom = scale
+            lastSentZoom = scale
+            aspectBtn.text = btnText
+            applyVideoZoom(scale, smooth = true)
+            val pct = ((scale - 0.6f) / 2.4f).coerceIn(0f, 1f)
+            showHud(hudText, pct)
+            scheduleHideHud()
+            showAspectBtnTemporary()
         }
 
         private fun feedScale(ev: MotionEvent) {
-            if (ev.eventTime != lastScaleEvTime) {
-                lastScaleEvTime = ev.eventTime
+            if (ev !== lastScaleEv) {
+                lastScaleEv = ev
                 scaleDetector.onTouchEvent(ev)
             }
         }
@@ -737,6 +852,7 @@ class MainActivity : AppCompatActivity() {
             hudBox.animate().cancel()
             hudBox.alpha = 1f
             hudBox.visibility = View.VISIBLE
+            hudBox.bringToFront()
             hudLabel.text = text
             val lp = hudFill.layoutParams
             lp.width = (barWidth * progress.coerceIn(0f, 1f)).roundToInt()
@@ -757,6 +873,7 @@ class MainActivity : AppCompatActivity() {
                     downX = ev.x
                     downY = ev.y
                     lastAppliedVol = -1
+                    showAspectBtnTemporary()
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (ev.pointerCount >= 2) {
@@ -770,7 +887,7 @@ class MainActivity : AppCompatActivity() {
                         mode = 3
                         return true
                     }
-                    val safeY = downY > dp(36) && downY < (height - dp(52))
+                    val safeY = downY > dp(42) && downY < (height - dp(52))
                     val dx = ev.x - downX
                     val dy = ev.y - downY
                     if (safeY && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.35f) {
@@ -1501,10 +1618,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun rotateForFullscreen() {
         playerWebView.evaluateJavascript(
-            "(function(){var v=document.querySelector('video');if(!v||!v.videoWidth||!v.videoHeight)return 'landscape';return v.videoHeight>v.videoWidth?'portrait':'landscape';})();"
+            "(function(){var v=document.querySelector('#movie_player video')||document.querySelector('video');if(!v||!v.videoWidth||!v.videoHeight)return '1.778';return (v.videoWidth/v.videoHeight).toFixed(3);})();"
         ) { res ->
             if (!isFinishing && !isDestroyed && fullScreenView != null) {
-                requestedOrientation = if (res?.contains("portrait") == true) {
+                val ratio = res?.replace("\"", "")?.trim()?.toFloatOrNull() ?: (16f / 9f)
+                currentVideoAspect = ratio.coerceIn(0.4f, 3.0f)
+                requestedOrientation = if (ratio < 0.95f) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 } else {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -1540,6 +1659,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleSystemBars(show: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (show) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
         val c = WindowCompat.getInsetsController(window, window.decorView)
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (show) c.show(WindowInsetsCompat.Type.systemBars()) else c.hide(WindowInsetsCompat.Type.systemBars())
