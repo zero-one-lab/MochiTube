@@ -169,11 +169,13 @@ object UpdateChecker {
         val density = activity.resources.displayMetrics.density
         val padding = (22 * density).toInt()
         val theme = AppPrefs.getTheme(activity)
+        val isLight = AppPrefs.getAppearanceMode(activity) == AppearanceMode.LIGHT
+        val accent = theme.accentColor(isLight)
 
         val statusText = TextView(activity).apply {
             text = "Đang tải MochiTube $latestTag..."
             textSize = 14.5f
-            setTextColor(Color.WHITE)
+            setTextColor(if (isLight) Color.parseColor("#14141C") else Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, (12 * density).toInt())
         }
@@ -184,8 +186,8 @@ object UpdateChecker {
         ).apply {
             isIndeterminate = true
             max = 100
-            progressTintList = ColorStateList.valueOf(theme.accentColor)
-            indeterminateTintList = ColorStateList.valueOf(theme.accentColor)
+            progressTintList = ColorStateList.valueOf(accent)
+            indeterminateTintList = ColorStateList.valueOf(accent)
         }
 
         val container = LinearLayout(activity).apply {

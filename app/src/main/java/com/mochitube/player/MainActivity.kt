@@ -66,6 +66,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -110,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerLoadingOverlay: FrameLayout
     private lateinit var loadingSpinner: ProgressBar
     private lateinit var loadingLogoWrap: FrameLayout
+    private lateinit var loadingCaption: TextView
     private lateinit var navDivider: View
     private lateinit var bottomBar: LinearLayout
 
@@ -118,6 +120,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var miniStatus: TextView
     private lateinit var miniStatusDot: View
     private lateinit var miniPlayPauseBtn: ImageButton
+    private lateinit var miniCloseBtn: ImageButton
 
     private data class TabItem(
         val box: LinearLayout,
@@ -128,8 +131,10 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val tabs = mutableListOf<TabItem>()
-    private val headerCircleBtns = mutableListOf<View>()
+    private val headerCircleBtns = mutableListOf<FrameLayout>()
+    private val themedIcons = mutableListOf<ImageButton>()
     private var currentTheme: AppTheme = AppPrefs.THEMES.first()
+    private var currentMode: AppearanceMode = AppearanceMode.DARK
     private var selectedTabIdx = 0
     private var activeBrowseUrl = "https://m.youtube.com/"
     private var lastBrowseUrl = "https://m.youtube.com/"
@@ -202,24 +207,55 @@ class MainActivity : AppCompatActivity() {
     private fun dp(n: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, n.toFloat(), resources.displayMetrics).toInt()
 
-    private fun themeBg(): Int = if (AppPrefs.isOledBlack(this)) Color.BLACK else currentTheme.surfaceColor
+    private fun isLightMode(): Boolean = currentMode == AppearanceMode.LIGHT
+    private fun accentCol(): Int = currentTheme.accentColor(isLightMode())
+    private fun accentSoftCol(): Int = currentTheme.accentSoftColor(isLightMode())
+    private fun onAccentCol(): Int = currentTheme.onAccentColor(isLightMode())
+    private fun pillBgCol(): Int = currentTheme.pillBgColor(isLightMode())
+    private fun borderGlowCol(): Int = currentTheme.borderGlowColor(isLightMode())
+    private fun themeBg(): Int = currentTheme.surfaceColor(currentMode)
+    private fun themeCardBg(): Int = currentTheme.cardColor(currentMode)
+    private fun primaryTextCol(): Int = if (isLightMode()) Color.parseColor("#14141C") else Color.WHITE
+    private fun secondaryTextCol(): Int = if (isLightMode()) Color.parseColor("#626274") else Color.parseColor("#9A9AA8")
+    private fun hairlineCol(): Int = if (isLightMode()) Color.parseColor("#16000000") else Color.parseColor("#18FFFFFF")
 
-    private fun themeCardBg(): Int = if (AppPrefs.isOledBlack(this)) Color.parseColor("#111116") else currentTheme.cardColor
-
-    private fun buildBrandTitleSpannable(accentColor: Int): SpannableString {
+    private fun buildBrandTitleSpannable(accentColor: Int, baseTextColor: Int = primaryTextCol()): SpannableString {
         return SpannableString("MochiTube").apply {
-            setSpan(ForegroundColorSpan(Color.WHITE), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(baseTextColor), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(ForegroundColorSpan(accentColor), 5, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
-    private fun styleSwitch(sw: SwitchCompat, t: AppTheme) {
+    private fun styleSwitch(sw: SwitchCompat, t: AppTheme, light: Boolean) {
         val states = arrayOf(
             intArrayOf(android.R.attr.state_checked),
             intArrayOf(-android.R.attr.state_checked)
         )
-        sw.thumbTintList = ColorStateList(states, intArrayOf(t.accentColor, Color.parseColor("#B8B8C4")))
-        sw.trackTintList = ColorStateList(states, intArrayOf(t.pillBgColor, Color.parseColor("#2A2A34")))
+        val offThumb = if (light) Color.parseColor("#7A7A8C") else Color.parseColor("#B8B8C4")
+        val offTrack = if (light) Color.parseColor("#24000000") else Color.parseColor("#2A2A34")
+        sw.thumbTintList = ColorStateList(states, intArrayOf(t.accentColor(light), offThumb))
+        sw.trackTintList = ColorStateList(states, intArrayOf(t.pillBgColor(light), offTrack))
+    }
+
+    private fun syncYoutubeThemeCookie(isLight: Boolean) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            val targetF6 = if (isLight) "800" else "400"
+            val existing = cm.getCookie("https://m.youtube.com").orEmpty()
+            val prefRaw = existing.split(";")
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("PREF=") }
+                ?.removePrefix("PREF=")
+                .orEmpty()
+            val parts = prefRaw.split("&")
+                .filter { it.isNotBlank() && !it.startsWith("f6=") }
+                .toMutableList()
+            parts.add("f6=$targetF6")
+            val cookieVal = "PREF=${parts.joinToString("&")}; domain=.youtube.com; path=/; max-age=31536000; SameSite=Lax"
+            cm.setCookie("https://m.youtube.com", cookieVal)
+            cm.setCookie("https://www.youtube.com", cookieVal)
+            cm.flush()
+        }
     }
 
     private fun isPipEnabled(): Boolean =
@@ -247,11 +283,15 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
+        currentMode = AppPrefs.getAppearanceMode(this)
+        currentTheme = AppPrefs.getTheme(this)
+        AppCompatDelegate.setDefaultNightMode(
+            if (isLightMode()) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
+        )
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         askNotificationPermission()
         adBlockEnabled = AppPrefs.isAdBlockEnabled(this)
-        currentTheme = AppPrefs.getTheme(this)
 
         val filter = IntentFilter().apply {
             addAction(BackgroundPlayService.ACTION_PLAY)
@@ -318,8 +358,17 @@ class MainActivity : AppCompatActivity() {
         }
         loadingSpinner = ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(currentTheme.accentColor)
+            indeterminateTintList = ColorStateList.valueOf(accentCol())
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(18) }
+        }
+        loadingCaption = TextView(this).apply {
+            text = "Đang tải video..."
+            setTextColor(secondaryTextCol())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
         }
         val loadingStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -331,15 +380,7 @@ class MainActivity : AppCompatActivity() {
             )
             addView(loadingLogoWrap)
             addView(loadingSpinner)
-            addView(TextView(this@MainActivity).apply {
-                text = "Đang tải video..."
-                setTextColor(Color.parseColor("#9A9AA8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(10) }
-            })
+            addView(loadingCaption)
         }
         playerLoadingOverlay = FrameLayout(this).apply {
             visibility = View.GONE
@@ -354,10 +395,11 @@ class MainActivity : AppCompatActivity() {
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(browseWebView, true)
         cm.setAcceptThirdPartyCookies(playerWebView, true)
+        syncYoutubeThemeCookie(isLightMode())
 
         pullRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            setColorSchemeColors(currentTheme.accentColor)
+            setColorSchemeColors(accentCol())
             setProgressBackgroundColorSchemeColor(themeCardBg())
             setOnRefreshListener {
                 lastBrowseInjectedUrl = ""
@@ -573,7 +615,7 @@ class MainActivity : AppCompatActivity() {
 
         miniTitle = TextView(this).apply {
             text = currentTitle
-            setTextColor(Color.WHITE)
+            setTextColor(primaryTextCol())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
@@ -583,14 +625,14 @@ class MainActivity : AppCompatActivity() {
         miniStatusDot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(currentTheme.accentColor)
+                setColor(accentCol())
             }
             layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) }
         }
 
         miniStatus = TextView(this).apply {
             text = "Đang phát"
-            setTextColor(Color.parseColor("#A4A4B4"))
+            setTextColor(secondaryTextCol())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
         }
@@ -620,10 +662,10 @@ class MainActivity : AppCompatActivity() {
             setImageResource(android.R.drawable.ic_media_pause)
             contentDescription = "Phát/Tạm dừng"
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setColorFilter(currentTheme.onAccentColor)
+            setColorFilter(onAccentCol())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(currentTheme.accentColor)
+                setColor(accentCol())
             }
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -631,28 +673,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val closeBtn = iconBtn(R.drawable.ic_close, "Đóng video") {
+        miniCloseBtn = iconBtn(R.drawable.ic_close, "Đóng video") {
             closePlayer()
         }.apply {
-            setColorFilter(Color.parseColor("#C8C8D4"))
+            setColorFilter(secondaryTextCol())
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
         }
 
         bar.addView(videoSpacer)
         bar.addView(textCol)
         bar.addView(miniPlayPauseBtn)
-        bar.addView(closeBtn)
+        bar.addView(miniCloseBtn)
         return bar
     }
 
     private fun updateMiniBarUi() {
         miniTitle.text = currentTitle
+        miniTitle.setTextColor(primaryTextCol())
         miniStatus.text = if (isMediaPlaying) "Đang phát" else "Đã tạm dừng"
+        miniStatus.setTextColor(secondaryTextCol())
         miniPlayPauseBtn.setImageResource(
             if (isMediaPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )
         (miniStatusDot.background as? GradientDrawable)?.setColor(
-            if (isMediaPlaying) currentTheme.accentColor else Color.parseColor("#6E6E7C")
+            if (isMediaPlaying) accentCol() else Color.parseColor("#8A8A98")
         )
     }
 
@@ -1024,7 +1068,7 @@ class MainActivity : AppCompatActivity() {
         private val hudFill = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(currentTheme.accentColor, currentTheme.accentSoftColor)
+                intArrayOf(accentCol(), accentSoftCol())
             ).apply {
                 cornerRadius = dp(4).toFloat()
             }
@@ -1491,7 +1535,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         brandTitleView = TextView(this).apply {
-            text = buildBrandTitleSpannable(currentTheme.accentColor)
+            text = buildBrandTitleSpannable(accentCol())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = -0.02f
@@ -1508,10 +1552,11 @@ class MainActivity : AppCompatActivity() {
             addView(brandTitleView)
         }
         headerCircleBtns.clear()
+        themedIcons.clear()
         defaultHeader.addView(brand)
         defaultHeader.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         defaultHeader.addView(circleActionBtn(R.drawable.ic_search, "Tìm kiếm") { showSearchBar() })
-        defaultHeader.addView(circleActionBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói", tintWhite = true) { launchVoiceInput() })
+        defaultHeader.addView(circleActionBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói") { launchVoiceInput() })
         defaultHeader.addView(circleActionBtn(R.drawable.ic_settings, "Cài đặt", last = true) { openSettings() })
 
         searchHeader = LinearLayout(this).apply {
@@ -1523,8 +1568,8 @@ class MainActivity : AppCompatActivity() {
         }
         queryBox = EditText(this).apply {
             hint = "Tìm kiếm trên MochiTube..."
-            setHintTextColor(Color.parseColor("#8E8E9E"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(secondaryTextCol())
+            setTextColor(primaryTextCol())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setSingleLine(true)
             isFocusable = true
@@ -1544,27 +1589,22 @@ class MainActivity : AppCompatActivity() {
                 } else false
             }
         }
-        searchHeader.addView(iconBtn(R.drawable.ic_arrow_back, "Quay lại") { hideSearchBar() })
+        searchHeader.addView(iconBtn(R.drawable.ic_arrow_back, "Quay lại") { hideSearchBar() }.also { themedIcons.add(it) })
         searchHeader.addView(queryBox)
-        searchHeader.addView(iconBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói") { launchVoiceInput() }.apply { setColorFilter(Color.WHITE) })
+        searchHeader.addView(iconBtn(android.R.drawable.ic_btn_speak_now, "Giọng nói") { launchVoiceInput() }.also { themedIcons.add(it) })
         searchHeader.addView(iconBtn(R.drawable.ic_close, "Xóa") {
             if (queryBox.text.isNotEmpty()) {
                 queryBox.setText("")
                 queryBox.requestFocus()
             } else hideSearchBar()
-        })
+        }.also { themedIcons.add(it) })
         box.addView(defaultHeader)
         box.addView(searchHeader)
         return box
     }
 
-    private fun circleActionBtn(resId: Int, desc: String, tintWhite: Boolean = false, last: Boolean = false, onTap: () -> Unit): FrameLayout {
+    private fun circleActionBtn(resId: Int, desc: String, last: Boolean = false, onTap: () -> Unit): FrameLayout {
         val wrap = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#16FFFFFF"))
-                setStroke(dp(1), Color.parseColor("#1EFFFFFF"))
-            }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
                 if (!last) marginEnd = dp(8)
             }
@@ -1573,8 +1613,8 @@ class MainActivity : AppCompatActivity() {
             layoutParams = fullLp()
             setPadding(dp(9), dp(9), dp(9), dp(9))
             scaleType = ImageView.ScaleType.FIT_CENTER
-            if (tintWhite) setColorFilter(Color.WHITE)
         }
+        themedIcons.add(btn)
         wrap.addView(btn)
         headerCircleBtns.add(wrap)
         return wrap
@@ -1655,13 +1695,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectTab(activeIdx: Int) {
         selectedTabIdx = activeIdx
-        val activeCol = currentTheme.accentColor
-        val activePill = currentTheme.pillBgColor
-        val idleCol = Color.parseColor("#8A8A98")
+        val activeCol = accentCol()
+        val activePill = pillBgCol()
+        val activeText = primaryTextCol()
+        val idleCol = secondaryTextCol()
         tabs.forEachIndexed { i, tab ->
             val active = i == activeIdx
             tab.icon.setColorFilter(if (active) activeCol else idleCol)
-            tab.title.setTextColor(if (active) Color.WHITE else idleCol)
+            tab.title.setTextColor(if (active) activeText else idleCol)
             tab.title.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             tab.pill.background = if (active) {
                 GradientDrawable().apply {
@@ -1729,10 +1770,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         val handle = View(this).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#3DFFFFFF"))
-                cornerRadius = dp(3).toFloat()
-            }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(12)
@@ -1741,7 +1778,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(handle)
 
         val heroTitle = TextView(this).apply {
-            text = buildBrandTitleSpannable(currentTheme.accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
@@ -1754,6 +1790,14 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(8) }
+        }
+        val heroSub = TextView(this).apply {
+            text = "Chặn quảng cáo • Phát nền • PiP"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
         }
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1778,27 +1822,32 @@ class MainActivity : AppCompatActivity() {
                     addView(heroTitle)
                     addView(versionBadge)
                 })
-                addView(TextView(this@MainActivity).apply {
-                    text = "Chặn quảng cáo • Phát nền • PiP"
-                    setTextColor(Color.parseColor("#9A9AA8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(2) }
-                })
+                addView(heroSub)
             })
         }
         root.addView(heroCard)
 
+        val sectionLabels = mutableListOf<TextView>()
         fun sectionHeader(title: String): TextView = TextView(this).apply {
             text = title
-            setTextColor(Color.parseColor("#A4A4B4"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(4), 0, 0, dp(6))
-        }
+        }.also { sectionLabels.add(it) }
 
+        root.addView(sectionHeader("CHẾ ĐỘ NỀN"))
+
+        val modeBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply { bottomMargin = dp(12) }
+        }
+        val modeBtns = mutableListOf<Pair<AppearanceMode, TextView>>()
+
+        root.addView(modeBar)
         root.addView(sectionHeader("CHỦ ĐỀ MÀU SẮC"))
 
         val swatchCard = LinearLayout(this).apply {
@@ -1811,8 +1860,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val swatchDots = mutableListOf<Triple<AppTheme, FrameLayout, TextView>>()
+        val swatchCircles = mutableMapOf<String, FrameLayout>()
         val swatchChecks = mutableMapOf<String, TextView>()
         val switches = mutableListOf<SwitchCompat>()
+        val toggleTitles = mutableListOf<TextView>()
+        val toggleSubs = mutableListOf<TextView>()
+        val toggleDividers = mutableListOf<View>()
+
         val settingsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -1837,7 +1891,6 @@ class MainActivity : AppCompatActivity() {
         val closeBtn = TextView(this).apply {
             text = "Đóng"
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#B6B6C4"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
@@ -1846,8 +1899,21 @@ class MainActivity : AppCompatActivity() {
 
         fun syncSheetStyles() {
             val t = currentTheme
+            val light = isLightMode()
             val bg = themeBg()
             val cardBg = themeCardBg()
+            val primaryTxt = primaryTextCol()
+            val secondaryTxt = secondaryTextCol()
+            val lineCol = hairlineCol()
+            val accent = t.accentColor(light)
+            val accentSoft = t.accentSoftColor(light)
+            val onAccent = t.onAccentColor(light)
+            val pillBg = t.pillBgColor(light)
+
+            handle.background = GradientDrawable().apply {
+                setColor(if (light) Color.parseColor("#2A000000") else Color.parseColor("#3DFFFFFF"))
+                cornerRadius = dp(3).toFloat()
+            }
             root.background = GradientDrawable().apply {
                 setColor(bg)
                 cornerRadii = floatArrayOf(
@@ -1856,49 +1922,79 @@ class MainActivity : AppCompatActivity() {
                     0f, 0f, 0f, 0f
                 )
             }
-            heroTitle.text = buildBrandTitleSpannable(t.accentColor)
-            versionBadge.setTextColor(t.accentColor)
+            heroTitle.text = buildBrandTitleSpannable(accent, primaryTxt)
+            heroSub.setTextColor(secondaryTxt)
+            versionBadge.setTextColor(accent)
             versionBadge.background = GradientDrawable().apply {
-                setColor(t.pillBgColor)
+                setColor(pillBg)
                 cornerRadius = dp(10).toFloat()
             }
             heroCard.background = GradientDrawable().apply {
                 setColor(cardBg)
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), t.borderGlowColor)
+                setStroke(dp(1), t.borderGlowColor(light))
+            }
+            sectionLabels.forEach { it.setTextColor(secondaryTxt) }
+            modeBar.background = GradientDrawable().apply {
+                setColor(cardBg)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), lineCol)
+            }
+            modeBtns.forEach { (m, tv) ->
+                val active = m == currentMode
+                tv.setTextColor(if (active) onAccent else secondaryTxt)
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (active) {
+                    GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(accent, accentSoft)
+                    ).apply { cornerRadius = dp(12).toFloat() }
+                } else {
+                    null
+                }
             }
             swatchCard.background = GradientDrawable().apply {
                 setColor(cardBg)
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+                setStroke(dp(1), lineCol)
             }
             settingsCard.background = GradientDrawable().apply {
                 setColor(cardBg)
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.parseColor("#18FFFFFF"))
+                setStroke(dp(1), lineCol)
             }
             swatchDots.forEach { (item, ring, label) ->
                 val active = item.id == t.id
+                val ringStroke = if (active) primaryTxt else lineCol
                 ring.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.TRANSPARENT)
-                    setStroke(if (active) dp(2) else dp(1), if (active) Color.WHITE else Color.parseColor("#22FFFFFF"))
+                    setStroke(if (active) dp(2) else dp(1), ringStroke)
                 }
-                swatchChecks[item.id]?.visibility = if (active) View.VISIBLE else View.GONE
-                label.setTextColor(if (active) Color.WHITE else Color.parseColor("#9A9AA8"))
+                swatchCircles[item.id]?.background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(item.accentColor(light), item.accentSoftColor(light))
+                ).apply { shape = GradientDrawable.OVAL }
+                swatchChecks[item.id]?.apply {
+                    setTextColor(item.onAccentColor(light))
+                    visibility = if (active) View.VISIBLE else View.GONE
+                }
+                label.setTextColor(if (active) primaryTxt else secondaryTxt)
                 label.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            switches.forEach { styleSwitch(it, t) }
-            updateBtn.setTextColor(t.onAccentColor)
+            toggleTitles.forEach { it.setTextColor(primaryTxt) }
+            toggleSubs.forEach { it.setTextColor(secondaryTxt) }
+            toggleDividers.forEach { it.setBackgroundColor(lineCol) }
+            switches.forEach { styleSwitch(it, t, light) }
+            updateBtn.setTextColor(onAccent)
             updateBtn.background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(t.accentColor, t.accentSoftColor)
-            ).apply {
-                cornerRadius = dp(23).toFloat()
-            }
+                intArrayOf(accent, accentSoft)
+            ).apply { cornerRadius = dp(22).toFloat() }
+            closeBtn.setTextColor(secondaryTxt)
             closeBtn.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#14FFFFFF"))
-                cornerRadius = dp(21).toFloat()
+                setColor(if (light) Color.parseColor("#0F000000") else Color.parseColor("#14FFFFFF"))
+                cornerRadius = dp(20).toFloat()
             }
         }
 
@@ -1909,7 +2005,39 @@ class MainActivity : AppCompatActivity() {
             if (hasActiveVideo()) {
                 lastPlayerInjectedUrl = ""
                 applyPlayerScripts(playerWebView, force = true)
+            } else if (reloadBrowse) {
+                playerWarmed = false
             }
+        }
+
+        AppearanceMode.entries.forEach { mode ->
+            val tv = TextView(this).apply {
+                text = mode.label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener {
+                    if (currentMode == mode) return@setOnClickListener
+                    val wasLight = isLightMode()
+                    AppPrefs.setAppearanceMode(this@MainActivity, mode)
+                    currentMode = mode
+                    val nowLight = isLightMode()
+                    refreshThemeColors()
+                    toggleSystemBars(fullScreenView == null)
+                    syncSheetStyles()
+                    if (wasLight != nowLight) {
+                        syncYoutubeThemeCookie(nowLight)
+                        AppCompatDelegate.setDefaultNightMode(
+                            if (nowLight) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
+                        )
+                        applyWebThemeLive(reloadBrowse = true)
+                    } else {
+                        applyWebThemeLive(reloadBrowse = false)
+                    }
+                }
+            }
+            modeBtns.add(Pair(mode, tv))
+            modeBar.addView(tv)
         }
 
         AppPrefs.THEMES.chunked(3).forEachIndexed { rowIdx, chunk ->
@@ -1929,23 +2057,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 val dot = FrameLayout(this).apply {
                     layoutParams = fullLp()
-                    background = GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(item.accentColor, item.accentSoftColor)
-                    ).apply {
-                        shape = GradientDrawable.OVAL
-                    }
                 }
                 val check = TextView(this).apply {
                     text = "✓"
                     gravity = Gravity.CENTER
-                    setTextColor(item.onAccentColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     typeface = Typeface.DEFAULT_BOLD
                     layoutParams = fullLp()
                 }
                 dot.addView(check)
                 ring.addView(dot)
+                swatchCircles[item.id] = dot
                 swatchChecks[item.id] = check
 
                 val lbl = TextView(this).apply {
@@ -1979,7 +2101,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(swatchCard)
 
-        root.addView(sectionHeader("TÍNH NĂNG & HIỂN THỊ"))
+        root.addView(sectionHeader("TÍNH NĂNG"))
 
         fun addToggleRow(
             title: String,
@@ -1993,6 +2115,19 @@ class MainActivity : AppCompatActivity() {
                 setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
             }
             switches.add(sw)
+            val titleTv = TextView(this).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }.also { toggleTitles.add(it) }
+            val subTv = TextView(this).apply {
+                text = subtitle
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(2) }
+            }.also { toggleSubs.add(it) }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2003,33 +2138,20 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginEnd = dp(10)
                     }
-                    addView(TextView(this@MainActivity).apply {
-                        text = title
-                        setTextColor(Color.WHITE)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    })
-                    addView(TextView(this@MainActivity).apply {
-                        text = subtitle
-                        setTextColor(Color.parseColor("#8E8E9E"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = dp(2) }
-                    })
+                    addView(titleTv)
+                    addView(subTv)
                 })
                 addView(sw)
             }
             settingsCard.addView(row)
             if (divider) {
-                settingsCard.addView(View(this).apply {
-                    setBackgroundColor(Color.parseColor("#14FFFFFF"))
+                val div = View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
                         marginStart = dp(16)
                         marginEnd = dp(16)
                     }
-                })
+                }.also { toggleDividers.add(it) }
+                settingsCard.addView(div)
             }
         }
 
@@ -2058,18 +2180,6 @@ class MainActivity : AppCompatActivity() {
             } else {
                 applyWebThemeLive(reloadBrowse = true)
             }
-        }
-
-        addToggleRow(
-            "Nền đen tuyền AMOLED",
-            "Đổi toàn bộ nền sang đen tuyệt đối (#000000)",
-            AppPrefs.isOledBlack(this),
-            divider = true
-        ) { on ->
-            AppPrefs.setOledBlack(this, on)
-            refreshThemeColors()
-            syncSheetStyles()
-            applyWebThemeLive(reloadBrowse = false)
         }
 
         addToggleRow(
@@ -2108,37 +2218,66 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshThemeColors() {
         currentTheme = AppPrefs.getTheme(this)
+        currentMode = AppPrefs.getAppearanceMode(this)
+        val light = isLightMode()
         val bg = themeBg()
         val cardBg = themeCardBg()
+        val primaryTxt = primaryTextCol()
+        val secondaryTxt = secondaryTextCol()
+        val lineCol = hairlineCol()
+        val accent = accentCol()
+        val glow = borderGlowCol()
+
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
             it.setBackgroundColor(bg)
         }
-        brandTitleView.text = buildBrandTitleSpannable(currentTheme.accentColor)
+        headerDivider.setBackgroundColor(lineCol)
+        navDivider.setBackgroundColor(lineCol)
+        brandTitleView.text = buildBrandTitleSpannable(accent, primaryTxt)
         brandLogoWrap.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.TRANSPARENT)
-            setStroke(dp(1), currentTheme.borderGlowColor)
+            setStroke(dp(1), glow)
+        }
+        val circleBg = if (light) Color.parseColor("#0D000000") else Color.parseColor("#16FFFFFF")
+        val circleStroke = if (light) Color.parseColor("#16000000") else Color.parseColor("#1EFFFFFF")
+        headerCircleBtns.forEach { wrap ->
+            wrap.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(circleBg)
+                setStroke(dp(1), circleStroke)
+            }
+        }
+        themedIcons.forEach { it.setColorFilter(primaryTxt) }
+        queryBox.setTextColor(primaryTxt)
+        queryBox.setHintTextColor(secondaryTxt)
+        queryBox.background = GradientDrawable().apply {
+            setColor(cardBg)
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), lineCol)
         }
         loadingLogoWrap.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(currentTheme.pillBgColor)
-            setStroke(dp(1), currentTheme.borderGlowColor)
+            setColor(pillBgCol())
+            setStroke(dp(1), glow)
         }
-        loadingSpinner.indeterminateTintList = ColorStateList.valueOf(currentTheme.accentColor)
-        pullRefresh.setColorSchemeColors(currentTheme.accentColor)
+        loadingSpinner.indeterminateTintList = ColorStateList.valueOf(accent)
+        loadingCaption.setTextColor(secondaryTxt)
+        pullRefresh.setColorSchemeColors(accent)
         pullRefresh.setProgressBackgroundColorSchemeColor(cardBg)
         miniBar.background = GradientDrawable().apply {
             setColor(cardBg)
             cornerRadius = dp(18).toFloat()
-            setStroke(dp(1), currentTheme.borderGlowColor)
+            setStroke(dp(1), glow)
         }
-        miniPlayPauseBtn.setColorFilter(currentTheme.onAccentColor)
+        miniPlayPauseBtn.setColorFilter(onAccentCol())
         miniPlayPauseBtn.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(currentTheme.accentColor)
+            setColor(accent)
         }
+        miniCloseBtn.setColorFilter(secondaryTxt)
         updateMiniBarUi()
         selectTab(selectedTabIdx)
     }
@@ -2328,7 +2467,7 @@ class MainActivity : AppCompatActivity() {
             AdBlockScripts.buildInjectedJs(
                 AppPrefs.isAdBlockEnabled(this),
                 AppPrefs.isHideShorts(this),
-                AppPrefs.isOledBlack(this),
+                currentMode,
                 currentTheme
             ),
             null
@@ -2356,7 +2495,7 @@ class MainActivity : AppCompatActivity() {
             AdBlockScripts.buildInjectedJs(
                 AppPrefs.isAdBlockEnabled(this),
                 AppPrefs.isHideShorts(this),
-                AppPrefs.isOledBlack(this),
+                currentMode,
                 currentTheme
             ),
             null
@@ -2404,15 +2543,42 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiNotifyReady=notifyReady;" +
             "window.__mochiReportAspect=reportAspect;" +
             "window.__mochiUnpinChips=unpinChips;" +
+            "var syncPanelTop=function(){" +
+            "var pc=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
+            "if(!pc)return;" +
+            "var h=Math.round(pc.getBoundingClientRect().bottom);" +
+            "if(h<80)return;" +
+            "document.documentElement.style.setProperty('--mochi-player-bottom',h+'px');" +
+            "var panels=document.querySelectorAll('ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,.engagement-panel-container,ytm-watch [class*=\"engagement-panel\"]');" +
+            "for(var i=0;i<panels.length;i++){" +
+            "var p=panels[i];" +
+            "if(p.offsetHeight<100)continue;" +
+            "var cur=p;" +
+            "for(var d=0;d<3&&cur&&cur!==document.body;d++){" +
+            "var cs=getComputedStyle(cur);" +
+            "if(cs.display!=='none'&&cs.visibility!=='hidden'&&(cs.position==='fixed'||cs.position==='absolute')){" +
+            "var r=cur.getBoundingClientRect();" +
+            "var gap=Math.round(r.top-h);" +
+            "if(gap>2&&gap<150){" +
+            "cur.style.setProperty('top',h+'px','important');" +
+            "cur.style.setProperty('bottom','0px','important');" +
+            "cur.style.setProperty('height','calc(100% - '+h+'px)','important');" +
+            "cur.style.setProperty('max-height','calc(100% - '+h+'px)','important');" +
+            "}}cur=cur.parentElement;}}};" +
+            "window.__mochiSyncPanelTop=syncPanelTop;" +
             "if(window.__mochiUnmuteTimer){clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}" +
             "window.__mochiUnmuteTimer=setInterval(function(){" +
             "var ok=window.__mochiForceUnmute();window.__mochiNotifyReady();" +
             "if((ok&&window.__mochiReadySentFor===location.href)||Date.now()>(window.__mochiUnmuteUntil||0)){" +
             "clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}},280);" +
             "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
-            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
+            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
+            "window.addEventListener('resize',function(){if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});" +
+            "document.addEventListener('click',function(){if(window.__mochiSyncPanelTop){setTimeout(window.__mochiSyncPanelTop,70);setTimeout(window.__mochiSyncPanelTop,260);setTimeout(window.__mochiSyncPanelTop,550);}},true);" +
+            "try{var moRaf=0;var mo=new MutationObserver(function(){if(moRaf)return;moRaf=requestAnimationFrame(function(){moRaf=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});});" +
+            "if(document.body)mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['visibility','class','style']});}catch(e){}" +
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
-            "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();var v=document.querySelector('video');if(!v)return;" +
+            "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();var v=document.querySelector('video');if(!v)return;" +
             "if(!v.__mochiBound){v.__mochiBound=true;" +
             "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
             "v.addEventListener('playing',function(){window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
@@ -2424,7 +2590,7 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiReportAspect(v);" +
             "push(!v.paused);};" +
             "setInterval(bind,2500);bind();}" +
-            "unpinChips();forceUnmute();notifyReady();})();"
+            "unpinChips();syncPanelTop();forceUnmute();notifyReady();})();"
         view?.evaluateJavascript(bridgeJs, null)
     }
 
@@ -2664,8 +2830,9 @@ class MainActivity : AppCompatActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         }
         val c = WindowCompat.getInsetsController(window, window.decorView)
-        c.isAppearanceLightStatusBars = false
-        c.isAppearanceLightNavigationBars = false
+        val lightBars = show && isLightMode()
+        c.isAppearanceLightStatusBars = lightBars
+        c.isAppearanceLightNavigationBars = lightBars
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (show) {
             c.show(WindowInsetsCompat.Type.systemBars())

@@ -26,13 +26,18 @@ object AdBlockScripts {
     fun buildInjectedJs(
         adBlockEnabled: Boolean,
         hideShorts: Boolean,
-        oledBlack: Boolean,
+        appearanceMode: AppearanceMode = AppearanceMode.DARK,
         theme: AppTheme = AppPrefs.THEMES.first()
     ): String {
-        val bgColor = if (oledBlack) "#000000" else theme.surfaceHex
-        val cardColor = if (oledBlack) "#111116" else theme.cardHex
-        val accentHex = theme.accentHex
-        val onAccentHex = if (theme.onAccentDark) "#111114" else "#FFFFFF"
+        val isLight = appearanceMode == AppearanceMode.LIGHT
+        val bgColor = theme.surfaceHex(appearanceMode)
+        val cardColor = theme.cardHex(appearanceMode)
+        val accentHex = theme.accentHex(isLight)
+        val onAccentHex = if (isLight) "#FFFFFF" else if (theme.onAccentDark) "#111114" else "#FFFFFF"
+        val borderColor = if (isLight) "rgba(0,0,0,0.08)" else "rgba(255,255,255,0.08)"
+        val dividerColor = if (isLight) "rgba(0,0,0,0.06)" else "rgba(255,255,255,0.06)"
+        val colorScheme = if (isLight) "light" else "dark"
+        val chipTextColor = if (isLight) "#14141C" else "#F4F4F6"
 
         val shortsRule = if (hideShorts) {
             """
@@ -92,10 +97,16 @@ object AdBlockScripts {
                     .ytm-cinematic-container {
                         display: none !important;
                     }
+                    :root, html, body, ytm-app, ytm-watch {
+                        --ytm-mobile-topbar-height: 0px !important;
+                        color-scheme: $colorScheme !important;
+                    }
                     html, body, ytm-app, #app, .page-container,
                     ytm-watch, ytm-browse, ytm-search,
                     ytm-section-list-renderer, ytm-item-section-renderer,
-                    ytm-single-column-watch-next-results-renderer {
+                    ytm-single-column-watch-next-results-renderer,
+                    ytm-engagement-panel, ytm-engagement-panel-section-list-renderer,
+                    .engagement-panel-container {
                         background-color: $bgColor !important;
                     }
                     html, body {
@@ -113,13 +124,14 @@ object AdBlockScripts {
                     }
                     ytm-feed-filter-chip-bar-renderer, .chip-bar-container {
                         background-color: $bgColor !important;
-                        border-bottom: 1px solid rgba(255,255,255,0.06) !important;
+                        border-bottom: 1px solid $dividerColor !important;
                     }
                     ytm-chip-cloud-chip-renderer .chip-container,
                     chip-shape button {
                         border-radius: 999px !important;
                         background-color: $cardColor !important;
-                        border: 1px solid rgba(255,255,255,0.08) !important;
+                        color: $chipTextColor !important;
+                        border: 1px solid $borderColor !important;
                     }
                     ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container,
                     ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container,
@@ -141,7 +153,7 @@ object AdBlockScripts {
                     }
                     ytm-comments-entry-point-header-renderer, .comment-teaser-card {
                         background-color: $cardColor !important;
-                        border: 1px solid rgba(255,255,255,0.07) !important;
+                        border: 1px solid $borderColor !important;
                         border-radius: 16px !important;
                     }
                     .ytp-play-progress,

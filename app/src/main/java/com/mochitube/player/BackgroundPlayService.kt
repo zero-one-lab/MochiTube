@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -37,12 +39,18 @@ class BackgroundPlayService : Service() {
 
     private var mediaSession: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var brandArt: Bitmap? = null
     private var currentTitle: String = "MochiTube"
     private var isPlaying: Boolean = true
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        brandArt = runCatching {
+            val id = resources.getIdentifier("ic_mochi_brand", "drawable", packageName)
+                .takeIf { it != 0 } ?: R.mipmap.ic_launcher
+            BitmapFactory.decodeResource(resources, id)
+        }.getOrNull()
 
         mediaSession = MediaSession(this, "MochiTubeSession").apply {
             setCallback(object : MediaSession.Callback() {
@@ -184,10 +192,14 @@ class BackgroundPlayService : Service() {
             )
             .build()
 
-        val metadata = MediaMetadata.Builder()
+        val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, "MochiTube")
-            .build()
+        brandArt?.let { bmp ->
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, bmp)
+        }
+        val metadata = metaBuilder.build()
 
         session.setPlaybackState(playbackState)
         session.setMetadata(metadata)
@@ -249,6 +261,8 @@ class BackgroundPlayService : Service() {
             .setShowActionsInCompactView(0, 1, 2)
         mediaSession?.sessionToken?.let { style.setMediaSession(it) }
 
+        brandArt?.let { builder.setLargeIcon(it) }
+
         return builder
             .setSmallIcon(R.drawable.ic_notif_play)
             .setContentTitle(currentTitle)
@@ -284,6 +298,7 @@ class BackgroundPlayService : Service() {
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
+        brandArt = null
         super.onDestroy()
     }
 
