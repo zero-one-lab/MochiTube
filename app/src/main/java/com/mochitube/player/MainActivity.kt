@@ -356,6 +356,8 @@ class MainActivity : AppCompatActivity() {
             "(function(){" +
                 "var d=document.documentElement;" +
                 "d.style.removeProperty('--mochi-zoom');" +
+                "d.style.removeProperty('--mochi-pan-x');" +
+                "d.style.removeProperty('--mochi-pan-y');" +
                 "d.style.removeProperty('--mochi-zoom-tr');" +
                 "var st=document.getElementById('mochi-zoom-css');" +
                 "if(st)st.remove();" +
@@ -721,33 +723,47 @@ class MainActivity : AppCompatActivity() {
         if (bgServiceRunning || isInPip()) startOrUpdateBgService()
     }
 
-    private fun applyVideoZoom(scale: Float, smooth: Boolean = false, immediateClear: Boolean = false) {
+    private fun applyVideoZoom(
+        scale: Float,
+        panX: Float = 0f,
+        panY: Float = 0f,
+        smooth: Boolean = false,
+        immediateClear: Boolean = false
+    ) {
         val js = if (immediateClear) {
             "(function(){" +
                 "var d=document.documentElement;" +
                 "d.style.removeProperty('--mochi-zoom');" +
+                "d.style.removeProperty('--mochi-pan-x');" +
+                "d.style.removeProperty('--mochi-pan-y');" +
                 "d.style.removeProperty('--mochi-zoom-tr');" +
                 "var st=document.getElementById('mochi-zoom-css');" +
                 "if(st)st.remove();" +
                 "d.scrollLeft=0;if(document.body)document.body.scrollLeft=0;" +
                 "})();"
-        } else if (scale in 0.995f..1.005f) {
+        } else if (scale in 0.995f..1.005f && abs(panX) < 0.1f && abs(panY) < 0.1f) {
             val tr = if (smooth) "transform 0.16s ease-out" else "none"
             "(function(){" +
                 "var d=document.documentElement;" +
                 "d.style.setProperty('--mochi-zoom-tr','$tr');" +
+                "d.style.setProperty('--mochi-pan-x','0vw');" +
+                "d.style.setProperty('--mochi-pan-y','0vh');" +
                 "d.style.setProperty('--mochi-zoom','1');" +
-                "setTimeout(function(){if(d.style.getPropertyValue('--mochi-zoom')==='1'){var st=document.getElementById('mochi-zoom-css');if(st)st.remove();d.style.removeProperty('--mochi-zoom');d.style.removeProperty('--mochi-zoom-tr');}},190);" +
+                "setTimeout(function(){if(d.style.getPropertyValue('--mochi-zoom')==='1'){var st=document.getElementById('mochi-zoom-css');if(st)st.remove();d.style.removeProperty('--mochi-zoom');d.style.removeProperty('--mochi-pan-x');d.style.removeProperty('--mochi-pan-y');d.style.removeProperty('--mochi-zoom-tr');}},190);" +
                 "})();"
         } else {
             val s = String.format(Locale.US, "%.3f", scale)
+            val px = String.format(Locale.US, "%.2fvw", panX)
+            val py = String.format(Locale.US, "%.2fvh", panY)
             val tr = if (smooth) "transform 0.16s ease-out" else "none"
             "(function(){" +
                 "var d=document.documentElement;" +
                 "var st=document.getElementById('mochi-zoom-css');" +
                 "if(!st){st=document.createElement('style');st.id='mochi-zoom-css';(document.head||document.documentElement).appendChild(st);" +
-                "st.textContent='html,body{overflow-x:hidden!important;}#movie_player video,video.html5-main-video,video{transform:scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
+                "st.textContent='html,body{overflow-x:hidden!important;}#movie_player video,video.html5-main-video,video{transform:translate3d(var(--mochi-pan-x,0vw),var(--mochi-pan-y,0vh),0) scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
                 "d.style.setProperty('--mochi-zoom-tr','$tr');" +
+                "d.style.setProperty('--mochi-pan-x','$px');" +
+                "d.style.setProperty('--mochi-pan-y','$py');" +
                 "d.style.setProperty('--mochi-zoom','$s');" +
                 "})();"
         }
@@ -770,9 +786,17 @@ class MainActivity : AppCompatActivity() {
         private var activeSnaps: List<ZoomSnap> = listOf(ZoomSnap(1.0f, "Gốc", 0.08f))
         private var currentZoom = 1.0f
         private var virtualZoom = 1.04f
+        private var panX = 0f
+        private var panY = 0f
         private var lastSentZoom = 1.0f
+        private var lastSentPanX = 0f
+        private var lastSentPanY = 0f
         private var lastZoomSendMs = 0L
         private var lastSnapLabel = "Gốc"
+        private var prevFocusX = 0f
+        private var prevFocusY = 0f
+        private var lastPanTouchX = 0f
+        private var lastPanTouchY = 0f
         private var isPinching = false
 
         private val hudLabel = TextView(ctx).apply {
@@ -817,6 +841,18 @@ class MainActivity : AppCompatActivity() {
         }
         private val hideHudTask = Runnable {
             hudBox.animate().alpha(0f).setDuration(220).withEndAction { hudBox.visibility = View.GONE }.start()
+        }
+
+        private fun clampPan(scale: Float) {
+            if (scale <= 1.01f) {
+                panX = 0f
+                panY = 0f
+                return
+            }
+            val maxX = ((scale - 1f) * 50f).coerceAtLeast(0f)
+            val maxY = ((scale - 1f) * 50f).coerceAtLeast(0f)
+            panX = panX.coerceIn(-maxX, maxX)
+            panY = panY.coerceIn(-maxY, maxY)
         }
 
         private fun buildSnaps(): List<ZoomSnap> {
@@ -878,18 +914,36 @@ class MainActivity : AppCompatActivity() {
                 mode = 3
                 activeSnaps = buildSnaps()
                 virtualZoom = mapDisplayToVirtual(currentZoom, activeSnaps)
+                prevFocusX = detector.focusX
+                prevFocusY = detector.focusY
                 return true
             }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val oldZoom = currentZoom
                 val factor = detector.scaleFactor.coerceIn(0.85f, 1.18f)
                 val totalDwell = activeSnaps.fold(0f) { acc, s -> acc + s.dwell }
                 val maxVirtual = 5.0f + totalDwell
                 virtualZoom = (virtualZoom * factor).coerceIn(0.6f, maxVirtual)
 
                 val (shown, snap) = mapVirtualToDisplay(virtualZoom, activeSnaps)
+                if (width > 0 && height > 0) {
+                    val fx = (detector.focusX / width.toFloat() - 0.5f) * 100f
+                    val fy = (detector.focusY / height.toFloat() - 0.5f) * 100f
+                    val pfx = (prevFocusX / width.toFloat() - 0.5f) * 100f
+                    val pfy = (prevFocusY / height.toFloat() - 0.5f) * 100f
+                    val ratio = if (oldZoom > 0.01f) shown / oldZoom else 1f
+                    panX = fx - ratio * (pfx - panX)
+                    panY = fy - ratio * (pfy - panY)
+                    clampPan(shown)
+                }
+                prevFocusX = detector.focusX
+                prevFocusY = detector.focusY
                 currentZoom = shown
                 val now = SystemClock.uptimeMillis()
+                val moved = abs(shown - lastSentZoom) >= 0.006f ||
+                    abs(panX - lastSentPanX) >= 0.15f ||
+                    abs(panY - lastSentPanY) >= 0.15f
 
                 if (snap != null) {
                     if (snap.label != lastSnapLabel) {
@@ -897,11 +951,15 @@ class MainActivity : AppCompatActivity() {
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         lastZoomSendMs = now
                         lastSentZoom = shown
-                        applyVideoZoom(shown, smooth = true)
-                    } else if (abs(shown - lastSentZoom) >= 0.005f) {
+                        lastSentPanX = panX
+                        lastSentPanY = panY
+                        applyVideoZoom(shown, panX, panY, smooth = true)
+                    } else if (moved && now - lastZoomSendMs >= 16L) {
                         lastZoomSendMs = now
                         lastSentZoom = shown
-                        applyVideoZoom(shown, smooth = false)
+                        lastSentPanX = panX
+                        lastSentPanY = panY
+                        applyVideoZoom(shown, panX, panY, smooth = false)
                     }
                     val text = if (snap.scale == 1.0f) {
                         "🔍 1.0x • Gốc"
@@ -912,10 +970,12 @@ class MainActivity : AppCompatActivity() {
                     showHud(text, pct)
                 } else {
                     lastSnapLabel = ""
-                    if (now - lastZoomSendMs >= 16L && abs(shown - lastSentZoom) >= 0.006f) {
+                    if (moved && now - lastZoomSendMs >= 16L) {
                         lastZoomSendMs = now
                         lastSentZoom = shown
-                        applyVideoZoom(shown, smooth = false)
+                        lastSentPanX = panX
+                        lastSentPanY = panY
+                        applyVideoZoom(shown, panX, panY, smooth = false)
                     }
                     val pct = ((shown - 0.6f) / 4.4f).coerceIn(0f, 1f)
                     showHud(String.format(Locale.US, "🔍 %.2fx", shown), pct)
@@ -938,9 +998,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     showHud(text, ((currentZoom - 0.6f) / 4.4f).coerceIn(0f, 1f))
                 }
+                clampPan(currentZoom)
                 virtualZoom = mapDisplayToVirtual(currentZoom, activeSnaps)
                 lastSentZoom = currentZoom
-                applyVideoZoom(currentZoom, smooth = true)
+                lastSentPanX = panX
+                lastSentPanY = panY
+                applyVideoZoom(currentZoom, panX, panY, smooth = true)
                 scheduleHideHud()
             }
         }).apply {
@@ -956,9 +1019,13 @@ class MainActivity : AppCompatActivity() {
             removeCallbacks(hideHudTask)
             currentZoom = 1.0f
             virtualZoom = 1.04f
+            panX = 0f
+            panY = 0f
             lastSentZoom = 1.0f
+            lastSentPanX = 0f
+            lastSentPanY = 0f
             lastSnapLabel = "Gốc"
-            applyVideoZoom(1.0f, immediateClear = true)
+            applyVideoZoom(1.0f, 0f, 0f, immediateClear = true)
         }
 
         private fun readInitialBrightness(): Float {
@@ -1003,6 +1070,8 @@ class MainActivity : AppCompatActivity() {
                     isPinching = false
                     downX = ev.x
                     downY = ev.y
+                    lastPanTouchX = ev.x
+                    lastPanTouchY = ev.y
                     lastAppliedVol = -1
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -1020,18 +1089,29 @@ class MainActivity : AppCompatActivity() {
                     val safeY = downY > dp(42) && downY < (height - dp(52))
                     val dx = ev.x - downX
                     val dy = ev.y - downY
-                    if (safeY && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.35f) {
-                        if (downX < width / 2f) {
+                    if (safeY && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        val isVertical = abs(dy) > abs(dx) * 1.35f
+                        val zoomedIn = currentZoom > 1.02f
+                        val inLeftEdge = downX < width * (if (zoomedIn) 0.22f else 0.5f)
+                        val inRightEdge = downX > width * (if (zoomedIn) 0.78f else 0.5f)
+                        if (isVertical && inLeftEdge) {
                             mode = 1
                             if (currentBrightness < 0f) currentBrightness = readInitialBrightness()
                             startVal = currentBrightness
-                        } else {
+                            downY = ev.y
+                            return true
+                        } else if (isVertical && inRightEdge) {
                             mode = 2
                             startVal = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                             lastAppliedVol = startVal.toInt()
+                            downY = ev.y
+                            return true
+                        } else if (zoomedIn) {
+                            mode = 4
+                            lastPanTouchX = ev.x
+                            lastPanTouchY = ev.y
+                            return true
                         }
-                        downY = ev.y
-                        return true
                     }
                 }
             }
@@ -1046,9 +1126,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!isPinching && ev.pointerCount == 1) {
-                        val range = (height * 0.65f).coerceAtLeast(1f)
-                        val delta = (downY - ev.y) / range
                         if (mode == 1) {
+                            val range = (height * 0.65f).coerceAtLeast(1f)
+                            val delta = (downY - ev.y) / range
                             val b = (startVal + delta).coerceIn(0.01f, 1.0f)
                             currentBrightness = b
                             this@MainActivity.window.attributes = this@MainActivity.window.attributes.apply {
@@ -1056,6 +1136,8 @@ class MainActivity : AppCompatActivity() {
                             }
                             showHud("☀️ ${(b * 100).roundToInt()}%", b)
                         } else if (mode == 2) {
+                            val range = (height * 0.65f).coerceAtLeast(1f)
+                            val delta = (downY - ev.y) / range
                             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             val rawVol = (startVal + delta * maxVol).coerceIn(0f, maxVol.toFloat())
                             val intVol = rawVol.roundToInt().coerceIn(0, maxVol)
@@ -1066,10 +1148,32 @@ class MainActivity : AppCompatActivity() {
                             val pct = rawVol / maxVol.toFloat()
                             val icon = if (intVol == 0) "🔇" else "🔊"
                             showHud("$icon ${(pct * 100).roundToInt()}%", pct)
+                        } else if (mode == 4 && width > 0 && height > 0) {
+                            val stepX = (ev.x - lastPanTouchX) / width.toFloat() * 100f
+                            val stepY = (ev.y - lastPanTouchY) / height.toFloat() * 100f
+                            lastPanTouchX = ev.x
+                            lastPanTouchY = ev.y
+                            panX += stepX
+                            panY += stepY
+                            clampPan(currentZoom)
+                            val now = SystemClock.uptimeMillis()
+                            if (now - lastZoomSendMs >= 16L &&
+                                (abs(panX - lastSentPanX) >= 0.1f || abs(panY - lastSentPanY) >= 0.1f)
+                            ) {
+                                lastZoomSendMs = now
+                                lastSentPanX = panX
+                                lastSentPanY = panY
+                                applyVideoZoom(currentZoom, panX, panY, smooth = false)
+                            }
                         }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (mode == 4) {
+                        lastSentPanX = panX
+                        lastSentPanY = panY
+                        applyVideoZoom(currentZoom, panX, panY, smooth = false)
+                    }
                     mode = 0
                     isPinching = false
                     scheduleHideHud()
@@ -1543,6 +1647,9 @@ class MainActivity : AppCompatActivity() {
             "var us=document.getElementById('mochi-unmute-css');" +
             "if(!us){us=document.createElement('style');us.id='mochi-unmute-css';(document.head||document.documentElement).appendChild(us);}" +
             "us.textContent='.ytp-unmute,.ytp-unmute-inner,.ytp-unmute-text,.ytp-unmute-icon,ytm-unmute-button,.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;width:0!important;height:0!important;}';" +
+            "var wf=document.getElementById('mochi-watch-fix-css');" +
+            "if(!wf){wf=document.createElement('style');wf.id='mochi-watch-fix-css';(document.head||document.documentElement).appendChild(wf);}" +
+            "wf.textContent='ytm-related-chip-cloud-renderer,.related-chips-slot-wrapper,ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,chip-bar-view-model,ytm-chip-bar-view-model,.feed-filter-chip-bar-renderer,.chip-bar-wrapper,.chip-bar-container,[class*=\"related-chips\"],[class*=\"chip-bar\"],[class*=\"chip-cloud\"]{position:static!important;top:auto!important;}';" +
             "try{var lv=localStorage.getItem('yt-player-volume');if(lv&&lv.indexOf('\"muted\":true')!==-1)localStorage.setItem('yt-player-volume',lv.replace(/\"muted\":true/g,'\"muted\":false'));}catch(e){}" +
             "try{var sv=sessionStorage.getItem('yt-player-volume');if(sv&&sv.indexOf('\"muted\":true')!==-1)sessionStorage.setItem('yt-player-volume',sv.replace(/\"muted\":true/g,'\"muted\":false'));}catch(e){}" +
             "window.__mochiUnmuteUntil=Date.now()+5000;" +
@@ -1592,6 +1699,18 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiUnmuteUntil=Date.now()+5000;" +
             "window.__mochiReadySentFor='';" +
             "var reportAspect=function(v){if(v&&v.videoWidth>0&&v.videoHeight>0&&window.MochiBridge){var r=v.videoWidth/v.videoHeight;if(Math.abs((window.__mochiLastRatio||0)-r)>0.02){window.__mochiLastRatio=r;window.MochiBridge.onVideoAspect(r);}}};" +
+            "var unpinChips=function(){" +
+            "var chips=document.querySelectorAll('ytm-related-chip-cloud-renderer,.related-chips-slot-wrapper,ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,chip-bar-view-model,ytm-chip-bar-view-model,[class*=\"related-chips\"],[class*=\"chip-bar\"]');" +
+            "for(var i=0;i<chips.length;i++){" +
+            "var el=chips[i];" +
+            "if(el.closest&&el.closest('ytm-engagement-panel-section-list-renderer,#player-container-id'))continue;" +
+            "var cur=el;" +
+            "for(var d=0;d<4&&cur&&cur!==document.body;d++){" +
+            "var tag=(cur.tagName||'').toLowerCase();" +
+            "if(tag==='ytm-watch'||tag==='ytm-single-column-watch-next-results-renderer'||tag==='ytm-section-list-renderer'||tag==='ytm-engagement-panel-section-list-renderer')break;" +
+            "var pos=getComputedStyle(cur).position;" +
+            "if(pos==='sticky'||pos==='fixed'){cur.style.setProperty('position','static','important');cur.style.setProperty('top','auto','important');}" +
+            "cur=cur.parentElement;}}};" +
             "var forceUnmute=function(){" +
             "var v=document.querySelector('video');" +
             "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
@@ -1610,14 +1729,17 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiForceUnmute=forceUnmute;" +
             "window.__mochiNotifyReady=notifyReady;" +
             "window.__mochiReportAspect=reportAspect;" +
+            "window.__mochiUnpinChips=unpinChips;" +
             "if(window.__mochiUnmuteTimer){clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}" +
             "window.__mochiUnmuteTimer=setInterval(function(){" +
-            "var ok=window.__mochiForceUnmute();window.__mochiNotifyReady();" +
+            "var ok=window.__mochiForceUnmute();window.__mochiNotifyReady();window.__mochiUnpinChips();" +
             "if((ok&&window.__mochiReadySentFor===location.href)||Date.now()>(window.__mochiUnmuteUntil||0)){" +
             "clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}},350);" +
             "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
+            "var lastUnpin=0;" +
+            "window.addEventListener('scroll',function(){var now=Date.now();if(now-lastUnpin>150){lastUnpin=now;if(window.__mochiUnpinChips)window.__mochiUnpinChips();}},{passive:true});" +
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
-            "var bind=function(){var v=document.querySelector('video');if(!v)return;" +
+            "var bind=function(){if(window.__mochiUnpinChips)window.__mochiUnpinChips();var v=document.querySelector('video');if(!v)return;" +
             "if(!v.__mochiBound){v.__mochiBound=true;" +
             "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
             "v.addEventListener('playing',function(){window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
@@ -1629,7 +1751,7 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiReportAspect(v);" +
             "push(!v.paused);};" +
             "setInterval(bind,2500);bind();}" +
-            "forceUnmute();notifyReady();})();"
+            "unpinChips();forceUnmute();notifyReady();})();"
         view?.evaluateJavascript(bridgeJs, null)
     }
 
