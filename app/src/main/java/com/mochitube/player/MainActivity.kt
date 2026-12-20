@@ -73,7 +73,6 @@ import java.io.ByteArrayInputStream
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -617,21 +616,21 @@ class MainActivity : AppCompatActivity() {
                 "if(st)st.remove();" +
                 "})();"
         } else if (scale in 0.995f..1.005f) {
-            val tr = if (smooth) "transform 0.18s cubic-bezier(0.2,0.8,0.2,1)" else "transform 0.03s linear"
+            val tr = if (smooth) "transform 0.16s ease-out" else "none"
             "(function(){" +
                 "var d=document.documentElement;" +
                 "d.style.setProperty('--mochi-zoom-tr','$tr');" +
                 "d.style.setProperty('--mochi-zoom','1');" +
-                "setTimeout(function(){if(d.style.getPropertyValue('--mochi-zoom')==='1'){var st=document.getElementById('mochi-zoom-css');if(st)st.remove();d.style.removeProperty('--mochi-zoom');d.style.removeProperty('--mochi-zoom-tr');}},210);" +
+                "setTimeout(function(){if(d.style.getPropertyValue('--mochi-zoom')==='1'){var st=document.getElementById('mochi-zoom-css');if(st)st.remove();d.style.removeProperty('--mochi-zoom');d.style.removeProperty('--mochi-zoom-tr');}},190);" +
                 "})();"
         } else {
             val s = String.format(Locale.US, "%.3f", scale)
-            val tr = if (smooth) "transform 0.18s cubic-bezier(0.2,0.8,0.2,1)" else "transform 0.03s linear"
+            val tr = if (smooth) "transform 0.16s ease-out" else "none"
             "(function(){" +
                 "var d=document.documentElement;" +
                 "var st=document.getElementById('mochi-zoom-css');" +
                 "if(!st){st=document.createElement('style');st.id='mochi-zoom-css';(document.head||document.documentElement).appendChild(st);" +
-                "st.textContent='#movie_player video,video.html5-main-video,video{transform:scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;will-change:transform!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
+                "st.textContent='#movie_player video,video.html5-main-video,video{transform:scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
                 "d.style.setProperty('--mochi-zoom-tr','$tr');" +
                 "d.style.setProperty('--mochi-zoom','$s');" +
                 "})();"
@@ -659,7 +658,6 @@ class MainActivity : AppCompatActivity() {
         private var lastZoomSendMs = 0L
         private var lastSnapLabel = "Gốc"
         private var isPinching = false
-        private var lastScaleEv: MotionEvent? = null
 
         private val hudLabel = TextView(ctx).apply {
             setTextColor(Color.WHITE)
@@ -768,7 +766,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val factor = detector.scaleFactor.coerceIn(0.88f, 1.14f)
+                val factor = detector.scaleFactor.coerceIn(0.85f, 1.18f)
                 val totalDwell = activeSnaps.fold(0f) { acc, s -> acc + s.dwell }
                 val maxVirtual = 5.0f + totalDwell
                 virtualZoom = (virtualZoom * factor).coerceIn(0.6f, maxVirtual)
@@ -829,7 +827,9 @@ class MainActivity : AppCompatActivity() {
                 applyVideoZoom(currentZoom, smooth = true)
                 scheduleHideHud()
             }
-        })
+        }).apply {
+            isQuickScaleEnabled = false
+        }
 
         fun attachHudOverlay() {
             if (hudBox.parent == null) addView(hudBox)
@@ -843,13 +843,6 @@ class MainActivity : AppCompatActivity() {
             lastSentZoom = 1.0f
             lastSnapLabel = "Gốc"
             applyVideoZoom(1.0f, immediateClear = true)
-        }
-
-        private fun feedScale(ev: MotionEvent) {
-            if (ev !== lastScaleEv) {
-                lastScaleEv = ev
-                scaleDetector.onTouchEvent(ev)
-            }
         }
 
         private fun readInitialBrightness(): Float {
@@ -882,8 +875,12 @@ class MainActivity : AppCompatActivity() {
             postDelayed(hideHudTask, 700)
         }
 
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(ev)
+            return super.dispatchTouchEvent(ev)
+        }
+
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            feedScale(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     mode = 0
@@ -926,7 +923,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
-            feedScale(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount >= 2) {
                     mode = 3
