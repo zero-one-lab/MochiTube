@@ -551,4 +551,366 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     lastInjectedUrl = ""
                     applyAllScripts(playerWebView, force = true)
-                    player
+                    playerWebView.reload()
+                }
+            }
+            .setNeutralButton("Kiểm tra cập nhật") { _, _ -> UpdateChecker.checkForUpdate(this, manual = true) }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun refreshThemeColors() {
+        val bg = themeBg()
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        listOf(rootFrame, shellColumn, headerFrame, bottomBar, playerWebView).forEach { it.setBackgroundColor(bg) }
+    }
+
+    private fun syncChrome(url: String) {
+        activeUrl = url
+        if (isInPip() || fullScreenView != null) {
+            setBarsVisible(false, false)
+            return
+        }
+        val isAuth = url.contains("accounts.google.com") || url.contains("accounts.youtube.com")
+        val isWatch = url.contains("/watch")
+        val isShorts = url.contains("/shorts")
+        if (isShorts && AppPrefs.isHideShorts(this)) {
+            playerWebView.loadUrl("https://m.youtube.com/")
+            return
+        }
+        when {
+            isAuth || isWatch -> { hideSearchBar(); setBarsVisible(false, false) }
+            isShorts -> { hideSearchBar(); setBarsVisible(false, true); selectTab(1) }
+            else -> {
+                if (url.contains("youtube.com")) lastBrowseUrl = url
+                setBarsVisible(true, true)
+                when {
+                    url.contains("/feed/subscriptions") -> selectTab(2)
+                    url.contains("/feed/library") || url.contains("/feed/you") -> selectTab(3)
+                    else -> selectTab(0)
+                }
+            }
+        }
+    }
+
+    private fun setBarsVisible(top: Boolean, bottom: Boolean) {
+        headerFrame.visibility = if (top) View.VISIBLE else View.GONE
+        navDivider.visibility = if (bottom) View.VISIBLE else View.GONE
+        bottomBar.visibility = if (bottom) View.VISIBLE else View.GONE
+    }
+
+    private fun setPipVideoOnly(active: Boolean) {
+        if (fullScreenView != null || active == pipLayoutApplied) return
+        pipLayoutApplied = active
+        pullRefresh.isEnabled = !active
+        if (active) playerWebView.scrollTo(0, 0)
+        val js = if (active) {
+            "(function(){window.__mochiInPip=true;window.scrollTo(0,0);" +
+                "var s=document.getElementById('mochi-pip-css');if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}" +
+                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
+        } else {
+            "(function(){window.__mochiInPip=false;window.__mochiInBg=false;var s=document.getElementById('mochi-pip-css');if(s)s.remove();window.dispatchEvent(new Event('resize'));})();"
+        }
+        playerWebView.evaluateJavascript(js, null)
+    }
+
+    private fun syncPlayerUiAfterPip() {
+        if (isInPip() || !isMediaPage()) return
+        val js = "(function(){window.__mochiInPip=false;window.__mochiInBg=false;" +
+            "var v=document.querySelector('video');var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');if(!v)return;" +
+            "if(!v.paused&&!v.ended){window.__mochiManualPause=false;v.dispatchEvent(new Event('play'));v.dispatchEvent(new Event('playing'));" +
+            "if(mp){mp.classList.remove('paused-mode');mp.classList.add('playing-mode');try{if(typeof mp.getPlayerState==='function'&&mp.getPlayerState()!==1&&typeof mp.playVideo==='function')mp.playVideo();}catch(e){}}" +
+            "if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);}" +
+            "else if(v.paused&&!v.ended){v.dispatchEvent(new Event('pause'));if(mp){mp.classList.remove('playing-mode');mp.classList.add('paused-mode');}" +
+            "if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',false);}})();"
+        playerWebView.evaluateJavascript(js, null)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipBroadcast(action: String, code: Int): PendingIntent =
+        PendingIntent.getBroadcast(this, code, Intent(action).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun makePipParams(): PictureInPictureParams {
+        val toggleIcon = if (isMediaPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val toggleLabel = if (isMediaPlaying) "Tạm dừng" else "Phát"
+        val actions = listOf(
+            RemoteAction(Icon.createWithResource(this, android.R.drawable.ic_media_previous), "Trước", "Video trước", pipBroadcast(BackgroundPlayService.ACTION_PREV, 201)),
+            RemoteAction(Icon.createWithResource(this, toggleIcon), toggleLabel, toggleLabel, pipBroadcast(BackgroundPlayService.ACTION_PLAY_PAUSE, 202)),
+            RemoteAction(Icon.createWithResource(this, android.R.drawable.ic_media_next), "Tiếp", "Video tiếp theo", pipBroadcast(BackgroundPlayService.ACTION_NEXT, 203))
+        )
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).setActions(actions)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            b.setAutoEnterEnabled(false)
+            b.setSeamlessResizeEnabled(false)
+        }
+        return b.build()
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun onUrlChanged(url: String) {
+            if (url.startsWith("http")) runOnUiThread { syncChrome(url) }
+        }
+
+        @JavascriptInterface
+        fun onMediaStateChanged(title: String, playing: Boolean) {
+            runOnUiThread {
+                val cleaned = title.replace(" - YouTube", "").trim()
+                val changed = (cleaned.isNotEmpty() && cleaned != currentTitle) || playing != isMediaPlaying
+                if (cleaned.isNotEmpty()) currentTitle = cleaned
+                isMediaPlaying = playing
+                if (changed && (isInPip() || bgServiceRunning)) refreshPipAndNotification()
+            }
+        }
+    }
+
+    private fun injectEarlyShield(view: WebView?) {
+        val js = "(function(){if(window.__mochiShieldReady)return;window.__mochiShieldReady=true;" +
+            "try{Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
+            "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
+            "Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});" +
+            "Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});" +
+            "document.hasFocus=function(){return true;};}catch(e){}" +
+            "['visibilitychange','webkitvisibilitychange','pagehide','freeze','blur'].forEach(function(ev){" +
+            "window.addEventListener(ev,function(e){e.stopImmediatePropagation();},true);" +
+            "document.addEventListener(ev,function(e){e.stopImmediatePropagation();},true);});" +
+            "var origPause=HTMLMediaElement.prototype.pause;window.__mochiOrigPause=origPause;" +
+            "HTMLMediaElement.prototype.pause=function(){if((window.__mochiInBg||window.__mochiInPip)&&!window.__mochiManualPause)return;return origPause.apply(this,arguments);};})();"
+        view?.evaluateJavascript(js, null)
+    }
+
+    private fun applyAllScripts(view: WebView?, force: Boolean = false) {
+        val url = view?.url ?: activeUrl
+        if (!url.contains("youtube.com", ignoreCase = true)) return
+        injectEarlyShield(view)
+        if (!force && url == lastInjectedUrl) return
+        lastInjectedUrl = url
+        view?.evaluateJavascript(
+            AdBlockScripts.buildInjectedJs(AppPrefs.isAdBlockEnabled(this), AppPrefs.isHideShorts(this), AppPrefs.isOledBlack(this)),
+            null
+        )
+        val bridgeJs = "(function(){if(window.__mochiMediaBridgeReady)return;window.__mochiMediaBridgeReady=true;" +
+            "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
+            "var bind=function(){var v=document.querySelector('video');if(!v)return;if(!v.__mochiBound){v.__mochiBound=true;v.addEventListener('play',function(){window.__mochiManualPause=false;push(true);});v.addEventListener('pause',function(){push(false);});}push(!v.paused);};" +
+            "setInterval(bind,3000);bind();})();"
+        view?.evaluateJavascript(bridgeJs, null)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebSettings(s: WebSettings) {
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.loadWithOverviewMode = true
+        s.useWideViewPort = true
+        s.userAgentString = s.userAgentString.replace("; wv", "")
+    }
+
+    private fun buildWebClient(): WebViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+            val scheme = req?.url?.scheme?.lowercase() ?: ""
+            return scheme == "intent" || scheme == "vnd.youtube"
+        }
+
+        override fun shouldInterceptRequest(view: WebView?, req: WebResourceRequest?): WebResourceResponse? {
+            val u = req?.url?.toString() ?: return null
+            if (AppPrefs.isAdBlockEnabled(this@MainActivity) && AdBlockScripts.isAdUrl(u)) {
+                return WebResourceResponse("application/json", "utf-8", ByteArrayInputStream("{}".toByteArray()))
+            }
+            return super.shouldInterceptRequest(view, req)
+        }
+
+        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            if (url?.contains("youtube.com", ignoreCase = true) == true) injectEarlyShield(view)
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            pullRefresh.isRefreshing = false
+            if (!url.isNullOrBlank()) syncChrome(url)
+            applyAllScripts(view, force = false)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            if (!url.isNullOrBlank()) syncChrome(url)
+            applyAllScripts(view, force = false)
+        }
+    }
+
+    private fun buildChromeClient(): WebChromeClient = object : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest?) {
+            runOnUiThread {
+                val req = request ?: return@runOnUiThread
+                val needsMic = req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                if (needsMic && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    waitingMicRequest = req
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), CODE_MIC)
+                } else req.grant(req.resources)
+            }
+        }
+
+        override fun onShowCustomView(view: View?, cb: CustomViewCallback?) {
+            if (fullScreenView != null) {
+                cb?.onCustomViewHidden()
+                return
+            }
+            savedOrientation = requestedOrientation
+            fullScreenView = view
+            fullScreenCallback = cb
+            rotateForFullscreen()
+            shellColumn.visibility = View.GONE
+            rootFrame.addView(fullScreenView, fullLp())
+            toggleSystemBars(false)
+        }
+
+        override fun onHideCustomView() = leaveFullscreen()
+    }
+
+    private fun rotateForFullscreen() {
+        playerWebView.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');if(!v||!v.videoWidth||!v.videoHeight)return 'landscape';return v.videoHeight>v.videoWidth?'portrait':'landscape';})();"
+        ) { res ->
+            if (!isFinishing && !isDestroyed && fullScreenView != null) {
+                requestedOrientation = if (res?.contains("portrait") == true) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        if (code == CODE_MIC) {
+            val req = waitingMicRequest
+            waitingMicRequest = null
+            if (req != null) {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) req.grant(req.resources) else req.deny()
+            }
+        }
+    }
+
+    private fun leaveFullscreen() {
+        fullScreenView?.let { rootFrame.removeView(it) }
+        fullScreenView = null
+        fullScreenCallback?.onCustomViewHidden()
+        fullScreenCallback = null
+        requestedOrientation = savedOrientation
+        shellColumn.visibility = View.VISIBLE
+        toggleSystemBars(true)
+        syncChrome(playerWebView.url ?: activeUrl)
+    }
+
+    private fun toggleSystemBars(show: Boolean) {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (show) c.show(WindowInsetsCompat.Type.systemBars()) else c.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun setupBackButton() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    fullScreenView != null -> leaveFullscreen()
+                    searchHeader.visibility == View.VISIBLE -> hideSearchBar()
+                    playerWebView.canGoBack() -> playerWebView.goBack()
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, cfg)
+        if (inPip) {
+            setBarsVisible(false, false)
+            if (!bgServiceRunning) startOrUpdateBgService()
+            setPipVideoOnly(true)
+            playerWebView.postDelayed({ if (!isFinishing && !isDestroyed && isInPip()) keepPlayingOnceIfNeeded() }, 400)
+        } else {
+            setPipVideoOnly(false)
+            syncChrome(playerWebView.url ?: activeUrl)
+            syncPlayerUiAfterPip()
+            playerWebView.postDelayed({ if (!isFinishing && !isDestroyed) syncPlayerUiAfterPip() }, 350)
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (isMediaPage()) {
+            playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiInPip=${isPipEnabled()};", null)
+            if (!bgServiceRunning) startOrUpdateBgService()
+            if (isPipEnabled() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
+                setBarsVisible(false, false)
+                runCatching { enterPictureInPictureMode(makePipParams()) }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
+        if (!isInPip()) {
+            stopBgService()
+            playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;", null)
+            syncPlayerUiAfterPip()
+        }
+        UpdateChecker.resumePendingInstallIfAllowed(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isMediaPage() && !isFinishing) {
+            playerWebView.evaluateJavascript("window.__mochiInBg=true;", null)
+            if (!bgServiceRunning) startOrUpdateBgService()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        playerWebView.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(mediaControlReceiver) }
+        stopBgService()
+        rootFrame.removeAllViews()
+        playerWebView.destroy()
+        super.onDestroy()
+    }
+
+    private fun startOrUpdateBgService() {
+        bgServiceRunning = true
+        val intent = Intent(this, BackgroundPlayService::class.java).apply {
+            action = BackgroundPlayService.ACTION_UPDATE
+            putExtra(BackgroundPlayService.EXTRA_TITLE, currentTitle)
+            putExtra(BackgroundPlayService.EXTRA_IS_PLAYING, isMediaPlaying)
+        }
+        runCatching { ContextCompat.startForegroundService(this, intent) }
+    }
+
+    private fun stopBgService() {
+        bgServiceRunning = false
+        runCatching { stopService(Intent(this, BackgroundPlayService::class.java)) }
+    }
+
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), CODE_NOTIF)
+        }
+    }
+}
+// END_MOCHITUBE
