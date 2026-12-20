@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -51,6 +52,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -89,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pullRefresh: SwipeRefreshLayout
     private lateinit var browseWebView: WebView
     private lateinit var playerWebView: BackgroundWebView
+    private lateinit var playerLoadingOverlay: FrameLayout
     private lateinit var navDivider: View
     private lateinit var bottomBar: LinearLayout
 
@@ -109,6 +112,10 @@ class MainActivity : AppCompatActivity() {
     private var playerState = PlayerState.HIDDEN
     private var isMediaPlaying = false
     private var bgServiceRunning = false
+
+    private var waitingPlayerReveal = false
+    private var pendingVideoId = ""
+    private val revealFallbackTask = Runnable { revealPlayerNow() }
 
     private var lastInterceptUrl = ""
     private var lastInterceptTime = 0L
@@ -236,6 +243,19 @@ class MainActivity : AppCompatActivity() {
             setOnTouchListener { v, ev -> handlePlayerTouch(v, ev) }
         }
 
+        playerLoadingOverlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            elevation = dp(10).toFloat()
+            layoutParams = fullLp()
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#FF3B6B"))
+                layoutParams = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER)
+            })
+        }
+
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(browseWebView, true)
@@ -266,6 +286,7 @@ class MainActivity : AppCompatActivity() {
         rootFrame.addView(shellColumn)
         rootFrame.addView(miniBar)
         rootFrame.addView(playerWebView)
+        rootFrame.addView(playerLoadingOverlay)
         setContentView(rootFrame)
 
         refreshThemeColors()
@@ -279,6 +300,41 @@ class MainActivity : AppCompatActivity() {
         } else {
             browseWebView.restoreState(savedInstanceState)
         }
+    }
+
+    private fun showPlayerLoadingMask(videoId: String) {
+        pendingVideoId = videoId
+        waitingPlayerReveal = true
+        playerLoadingOverlay.removeCallbacks(revealFallbackTask)
+        playerLoadingOverlay.animate().cancel()
+        playerLoadingOverlay.alpha = 1f
+        playerLoadingOverlay.visibility = View.VISIBLE
+        playerLoadingOverlay.bringToFront()
+        playerLoadingOverlay.postDelayed(revealFallbackTask, 1800)
+    }
+
+    private fun revealPlayerNow() {
+        if (!waitingPlayerReveal && playerLoadingOverlay.visibility != View.VISIBLE) return
+        waitingPlayerReveal = false
+        playerLoadingOverlay.removeCallbacks(revealFallbackTask)
+        if (playerLoadingOverlay.visibility == View.VISIBLE) {
+            playerLoadingOverlay.animate()
+                .alpha(0f)
+                .setDuration(150)
+                .withEndAction {
+                    playerLoadingOverlay.visibility = View.GONE
+                    playerLoadingOverlay.alpha = 1f
+                }
+                .start()
+        }
+    }
+
+    private fun hidePlayerLoadingMaskImmediate() {
+        waitingPlayerReveal = false
+        playerLoadingOverlay.removeCallbacks(revealFallbackTask)
+        playerLoadingOverlay.animate().cancel()
+        playerLoadingOverlay.visibility = View.GONE
+        playerLoadingOverlay.alpha = 1f
     }
 
     private fun createMiniBar(): LinearLayout {
@@ -415,8 +471,14 @@ class MainActivity : AppCompatActivity() {
         playerWebView.visibility = View.VISIBLE
         setVideoOnlyCss(active = false)
         if (reloadUrl != null) {
+            playerWebView.evaluateJavascript(
+                "(function(){var v=document.querySelector('video');if(v){if(window.__mochiOrigPause)window.__mochiOrigPause.call(v);else v.pause();}})();",
+                null
+            )
+            showPlayerLoadingMask(videoIdFromUrl(reloadUrl) ?: "")
             playerWebView.loadUrl(reloadUrl)
         } else {
+            hidePlayerLoadingMaskImmediate()
             syncPlayerUiAfterPip()
             playerWebView.postDelayed({ if (!isFinishing && !isDestroyed) syncPlayerUiAfterPip() }, 300)
         }
@@ -424,6 +486,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun minimizePlayer() {
         if (playerState != PlayerState.EXPANDED) return
+        hidePlayerLoadingMaskImmediate()
         playerState = PlayerState.MINI
         playerWebView.translationY = 0f
         miniBar.visibility = View.VISIBLE
@@ -440,6 +503,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePlayer() {
+        hidePlayerLoadingMaskImmediate()
         playerState = PlayerState.HIDDEN
         isMediaPlaying = false
         currentWatchUrl = ""
@@ -1070,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
         val bg = themeBg()
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView).forEach {
+        listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
             it.setBackgroundColor(bg)
         }
     }
@@ -1164,6 +1228,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onPlayerReady(url: String) {
+            if (!isPlayer) return
+            runOnUiThread {
+                if (!waitingPlayerReveal) return@runOnUiThread
+                val readyId = videoIdFromUrl(url)
+                if (pendingVideoId.isEmpty() || readyId == null || readyId == pendingVideoId) {
+                    revealPlayerNow()
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun onUrlChanged(url: String) {
             if (!url.startsWith("http")) return
             runOnUiThread {
@@ -1199,7 +1275,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectEarlyShield(view: WebView?) {
-        val js = "(function(){if(window.__mochiShieldReady)return;window.__mochiShieldReady=true;" +
+        val js = "(function(){" +
+            "var us=document.getElementById('mochi-unmute-css');" +
+            "if(!us){us=document.createElement('style');us.id='mochi-unmute-css';(document.head||document.documentElement).appendChild(us);}" +
+            "us.textContent='.ytp-unmute,.ytp-unmute-inner,.ytp-unmute-text,.ytp-unmute-icon,ytm-unmute-button,.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;width:0!important;height:0!important;}';" +
+            "try{var lv=localStorage.getItem('yt-player-volume');if(lv&&lv.indexOf('\"muted\":true')!==-1)localStorage.setItem('yt-player-volume',lv.replace(/\"muted\":true/g,'\"muted\":false'));}catch(e){}" +
+            "try{var sv=sessionStorage.getItem('yt-player-volume');if(sv&&sv.indexOf('\"muted\":true')!==-1)sessionStorage.setItem('yt-player-volume',sv.replace(/\"muted\":true/g,'\"muted\":false'));}catch(e){}" +
+            "window.__mochiUnmuteUntil=Date.now()+6000;" +
+            "if(window.__mochiShieldReady)return;window.__mochiShieldReady=true;" +
             "try{Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
             "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
             "Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});" +
@@ -1238,10 +1321,44 @@ class MainActivity : AppCompatActivity() {
             AdBlockScripts.buildInjectedJs(AppPrefs.isAdBlockEnabled(this), AppPrefs.isHideShorts(this), AppPrefs.isOledBlack(this)),
             null
         )
-        val bridgeJs = "(function(){if(window.__mochiMediaBridgeReady)return;window.__mochiMediaBridgeReady=true;" +
+        val bridgeJs = "(function(){" +
+            "window.__mochiUnmuteUntil=Date.now()+6000;" +
+            "window.__mochiReadySentFor='';" +
+            "var findUnmuteBtn=function(){" +
+            "var b=document.querySelector('button.ytp-unmute,.ytp-unmute,ytm-unmute-button button,button.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]');" +
+            "if(b)return b;" +
+            "var btns=document.querySelectorAll('#player-container-id button,#movie_player button');" +
+            "for(var i=0;i<btns.length;i++){var txt=((btns[i].innerText||'')+' '+(btns[i].getAttribute('aria-label')||'')).toLowerCase();if(txt.indexOf('bật tiếng')!==-1||txt.indexOf('unmute')!==-1)return btns[i];}" +
+            "return null;};" +
+            "var forceUnmute=function(){" +
+            "var v=document.querySelector('video');" +
+            "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+            "var mpMuted=false;if(mp&&typeof mp.isMuted==='function'){try{mpMuted=!!mp.isMuted();}catch(e){}}" +
+            "var btn=findUnmuteBtn();" +
+            "if(btn){btn.style.setProperty('opacity','0','important');btn.style.setProperty('visibility','hidden','important');btn.style.setProperty('pointer-events','none','important');if((v&&(v.muted||v.volume===0))||mpMuted){try{btn.click();}catch(e){}}}" +
+            "if((v&&(v.muted||v.volume===0))||mpMuted){" +
+            "try{if(mp&&typeof mp.unMute==='function')mp.unMute();if(mp&&typeof mp.setVolume==='function')mp.setVolume(100);}catch(e){}" +
+            "if(v){v.muted=false;if(v.volume===0)v.volume=1;if(v.paused&&!window.__mochiManualPause)v.play().catch(function(){});}}};" +
+            "var notifyReady=function(){" +
+            "if(window.__mochiReadySentFor===location.href)return;" +
+            "var v=document.querySelector('video');" +
+            "if(v&&v.readyState>=2){forceUnmute();window.__mochiReadySentFor=location.href;setTimeout(function(){if(window.MochiBridge)window.MochiBridge.onPlayerReady(location.href);},60);}};" +
+            "window.__mochiForceUnmute=forceUnmute;" +
+            "window.__mochiNotifyReady=notifyReady;" +
+            "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
-            "var bind=function(){var v=document.querySelector('video');if(!v)return;if(!v.__mochiBound){v.__mochiBound=true;v.addEventListener('play',function(){window.__mochiManualPause=false;push(true);});v.addEventListener('pause',function(){push(false);});}push(!v.paused);};" +
-            "setInterval(bind,3000);bind();})();"
+            "var bind=function(){var v=document.querySelector('video');if(!v)return;" +
+            "if(!v.__mochiBound){v.__mochiBound=true;" +
+            "v.addEventListener('play',function(){window.__mochiManualPause=false;if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
+            "v.addEventListener('playing',function(){if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();window.__mochiNotifyReady();push(true);});" +
+            "v.addEventListener('loadeddata',function(){window.__mochiForceUnmute();window.__mochiNotifyReady();});" +
+            "v.addEventListener('canplay',function(){window.__mochiForceUnmute();window.__mochiNotifyReady();});" +
+            "v.addEventListener('volumechange',function(){if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();});" +
+            "v.addEventListener('pause',function(){push(false);});}" +
+            "if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();" +
+            "window.__mochiNotifyReady();push(!v.paused);};" +
+            "setInterval(bind,300);bind();}" +
+            "forceUnmute();notifyReady();})();"
         view?.evaluateJavascript(bridgeJs, null)
     }
 
@@ -1323,6 +1440,14 @@ class MainActivity : AppCompatActivity() {
             if (url?.contains("youtube.com", ignoreCase = true) == true) injectEarlyShield(view)
         }
 
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (url?.contains("youtube.com", ignoreCase = true) == true) {
+                injectEarlyShield(view)
+                applyPlayerScripts(view, force = false)
+            }
+        }
+
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
             if (!url.isNullOrBlank() && url.contains("/watch")) currentWatchUrl = url
@@ -1353,6 +1478,7 @@ class MainActivity : AppCompatActivity() {
                 cb?.onCustomViewHidden()
                 return
             }
+            hidePlayerLoadingMaskImmediate()
             savedOrientation = requestedOrientation
             fullScreenView = view
             fullScreenCallback = cb
@@ -1439,6 +1565,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: Configuration) {
         super.onPictureInPictureModeChanged(inPip, cfg)
         if (inPip) {
+            hidePlayerLoadingMaskImmediate()
             fullScreenHost?.resetZoom()
             miniBar.visibility = View.GONE
             shellColumn.visibility = View.GONE
@@ -1470,6 +1597,7 @@ class MainActivity : AppCompatActivity() {
             playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiInPip=$pipEnabled;", null)
             if (!bgServiceRunning) startOrUpdateBgService()
             if (pipEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
+                hidePlayerLoadingMaskImmediate()
                 miniBar.visibility = View.GONE
                 shellColumn.visibility = View.GONE
                 playerWebView.elevation = 0f
@@ -1523,6 +1651,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        hidePlayerLoadingMaskImmediate()
         runCatching { unregisterReceiver(mediaControlReceiver) }
         stopBgService()
         rootFrame.removeAllViews()
