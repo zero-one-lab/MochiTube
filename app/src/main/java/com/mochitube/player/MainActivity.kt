@@ -244,7 +244,7 @@ class MainActivity : AppCompatActivity() {
         playerWebView.onResume()
         playerWebView.resumeTimers()
         playerWebView.evaluateJavascript(
-            "(function(){window.__mochiManualPause=false;window.__mochiKeepPlaying=true;var v=document.querySelector('video');if(v){v.play().catch(function(){});}})();",
+            "(function(){window.__mochiManualPause=false;window.__mochiPipGraceUntil=Date.now()+1500;var v=document.querySelector('video');if(v){v.play().catch(function(){});}})();",
             null
         )
         refreshPipAndNotification()
@@ -253,7 +253,7 @@ class MainActivity : AppCompatActivity() {
     private fun pauseCurrentVideo() {
         isMediaPlaying = false
         playerWebView.evaluateJavascript(
-            "(function(){window.__mochiManualPause=true;window.__mochiKeepPlaying=false;var v=document.querySelector('video');if(v){v.pause();}})();",
+            "(function(){window.__mochiManualPause=true;window.__mochiPipGraceUntil=0;var v=document.querySelector('video');if(v){v.pause();}})();",
             null
         )
         refreshPipAndNotification()
@@ -266,7 +266,7 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function(){
                 window.__mochiManualPause=false;
-                window.__mochiKeepPlaying=true;
+                window.__mochiPipGraceUntil=Date.now()+2000;
                 var selectors=[
                     'button.ytp-next-button',
                     'a.ytp-next-button',
@@ -305,7 +305,7 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function(){
                 window.__mochiManualPause=false;
-                window.__mochiKeepPlaying=true;
+                window.__mochiPipGraceUntil=Date.now()+2000;
                 var v=document.querySelector('video');
                 if(v && v.currentTime>3){
                     v.currentTime=0;
@@ -337,7 +337,6 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function(){
                 if(window.__mochiManualPause)return;
-                window.__mochiKeepPlaying=true;
                 var v=document.querySelector('video');
                 if(v && v.paused && !v.ended){
                     v.play().catch(function(){});
@@ -749,30 +748,21 @@ class MainActivity : AppCompatActivity() {
         val js = if (active) {
             """
             (function(){
+                window.__mochiInPip=true;
+                window.__mochiPipGraceUntil=Date.now()+1500;
                 window.scrollTo(0,0);
                 var s=document.getElementById('mochi-pip-css');
                 if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}
-                s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;width:100vw!important;height:100vh!important;}body *{visibility:hidden!important;}#player-container-id,.player-container,#movie_player,.html5-video-player,.html5-video-container,video{visibility:visible!important;position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;margin:0!important;padding:0!important;transform:none!important;background:#000!important;overflow:hidden!important;}video{object-fit:contain!important;opacity:1!important;display:block!important;z-index:2147483647!important;}.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar{display:none!important;opacity:0!important;}';
-                var v=document.querySelector('video');
-                if(v){
-                    v.style.setProperty('width','100vw','important');
-                    v.style.setProperty('height','100vh','important');
-                    v.style.setProperty('top','0px','important');
-                    v.style.setProperty('left','0px','important');
-                    if(!window.__mochiManualPause && v.paused && !v.ended){
-                        v.play().catch(function(){});
-                    }
-                }
+                s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-mobile-topbar-renderer,.mobile-topbar-header,ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,ytm-pivot-bar-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytm-autonav-bar{display:none!important;}#player-container-id,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}video{width:100%!important;height:100%!important;top:0!important;left:0!important;object-fit:contain!important;}';
             })();
             """.trimIndent()
         } else {
             """
             (function(){
-                window.__mochiKeepPlaying=false;
+                window.__mochiInPip=false;
+                window.__mochiPipGraceUntil=0;
                 var s=document.getElementById('mochi-pip-css');
                 if(s)s.remove();
-                var v=document.querySelector('video');
-                if(v){v.style.removeProperty('width');v.style.removeProperty('height');v.style.removeProperty('top');v.style.removeProperty('left');}
                 window.dispatchEvent(new Event('resize'));
             })();
             """.trimIndent()
@@ -821,7 +811,8 @@ class MainActivity : AppCompatActivity() {
             .setAspectRatio(Rational(16, 9))
             .setActions(listOf(prevAction, playPauseAction, nextAction))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(isMediaPage())
+            builder.setAutoEnterEnabled(false)
+            builder.setSeamlessResizeEnabled(false)
         }
         return builder.build()
     }
@@ -869,8 +860,6 @@ class MainActivity : AppCompatActivity() {
                     try{
                         Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});
                         Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});
-                        Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});
-                        Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});
                     }catch(e){}
                     ['visibilitychange','webkitvisibilitychange','pagehide'].forEach(function(evt){
                         window.addEventListener(evt,function(e){e.stopImmediatePropagation();},true);
@@ -896,16 +885,14 @@ class MainActivity : AppCompatActivity() {
                                 window.__mochiManualPause=false;
                                 pushState(true);
                             });
-                            v.addEventListener('playing',function(){
-                                pushState(true);
-                            });
                             v.addEventListener('pause',function(){
-                                if(window.__mochiKeepPlaying && !window.__mochiManualPause && !v.ended){
+                                var inGrace=Date.now()<(window.__mochiPipGraceUntil||0);
+                                if(inGrace && !window.__mochiManualPause && !v.ended){
                                     setTimeout(function(){
-                                        if(window.__mochiKeepPlaying && !window.__mochiManualPause && v.paused && !v.ended){
+                                        if(!window.__mochiManualPause && v.paused && !v.ended){
                                             v.play().catch(function(){});
                                         }
-                                    },120);
+                                    },180);
                                     return;
                                 }
                                 pushState(false);
@@ -913,7 +900,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         pushState(!v.paused);
                     };
-                    setInterval(bindVideo,2000);
+                    setInterval(bindVideo,3000);
                     bindVideo();
                 }
 
@@ -925,14 +912,18 @@ class MainActivity : AppCompatActivity() {
                 }else if(st){st.remove();}
                 if(!window.__mochiShortsObserver){
                     window.__mochiShortsObserver=true;
+                    var timer=null;
                     var hideFn=function(){
-                        if(!window.__mochiHideShorts)return;
+                        if(!window.__mochiHideShorts || window.__mochiInPip || location.pathname.indexOf('/watch')===0)return;
                         document.querySelectorAll('a[href*="/shorts/"]').forEach(function(a){
                             var box=a.closest('ytm-reel-shelf-renderer,ytm-rich-section-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2');
                             if(box)box.style.display='none';
                         });
                     };
-                    new MutationObserver(hideFn).observe(document.documentElement,{childList:true,subtree:true});
+                    new MutationObserver(function(){
+                        if(timer || window.__mochiInPip)return;
+                        timer=setTimeout(function(){timer=null;hideFn();},600);
+                    }).observe(document.body||document.documentElement,{childList:true,subtree:true});
                     hideFn();
                 }
             })();
@@ -1094,7 +1085,7 @@ class MainActivity : AppCompatActivity() {
         playerWebView.resumeTimers()
         if (!isInPip()) {
             stopBgService()
-            playerWebView.evaluateJavascript("window.__mochiKeepPlaying=false;", null)
+            playerWebView.evaluateJavascript("window.__mochiInPip=false;window.__mochiPipGraceUntil=0;", null)
         }
         UpdateChecker.resumePendingInstallIfAllowed(this)
     }
