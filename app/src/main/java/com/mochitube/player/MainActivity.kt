@@ -240,7 +240,7 @@ class MainActivity : AppCompatActivity() {
     private fun syncYoutubeThemeCookie(isLight: Boolean) {
         runCatching {
             val cm = CookieManager.getInstance()
-            val targetF6 = if (isLight) "800" else "400"
+            val targetF6 = if (isLight) "40000" else "400"
             val existing = cm.getCookie("https://m.youtube.com").orEmpty()
             val prefRaw = existing.split(";")
                 .map { it.trim() }

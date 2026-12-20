@@ -41,6 +41,79 @@ object AdBlockScripts {
         val dividerColor = if (isLight) "rgba(0,0,0,0.06)" else "rgba(255,255,255,0.06)"
         val colorScheme = if (isLight) "light" else "dark"
         val chipTextColor = if (isLight) "#14141C" else "#F4F4F6"
+        val primaryTextHex = if (isLight) "#14141C" else "#F4F4F8"
+        val secondaryTextHex = if (isLight) "#5E5E70" else "#A4A4B4"
+        val subtleLayerHex = if (isLight) "rgba(0,0,0,0.06)" else "rgba(255,255,255,0.09)"
+        val outlineHex = if (isLight) "rgba(0,0,0,0.12)" else "rgba(255,255,255,0.14)"
+        val lightForceRules = if (isLight) {
+            """
+            ytm-browse, ytm-search, ytm-single-column-watch-next-results-renderer,
+            ytm-engagement-panel-section-list-renderer, ytm-engagement-panel-title-header-renderer,
+            ytm-watch-metadata, ytm-slim-video-information-renderer, ytm-slim-owner-renderer,
+            ytm-comment-renderer, ytm-comment-thread-renderer,
+            .media-item-headline, .media-item-headline span,
+            .compact-media-item-headline, .compact-media-item-headline span,
+            .slim-video-information-title, .slim-video-information-title span,
+            .yt-core-attributed-string {
+                color: #14141C !important;
+            }
+            .media-item-metadata, .media-item-metadata span,
+            .compact-media-item-metadata-content, .ytm-badge-and-byline-item-byline,
+            ytm-badge-and-byline-renderer, .subhead, .secondary-text {
+                color: #5E5E70 !important;
+            }
+            ytm-browse c3-icon, ytm-browse yt-icon, ytm-browse svg,
+            ytm-search c3-icon, ytm-search yt-icon, ytm-search svg,
+            ytm-single-column-watch-next-results-renderer c3-icon,
+            ytm-single-column-watch-next-results-renderer yt-icon,
+            ytm-engagement-panel-section-list-renderer c3-icon,
+            ytm-engagement-panel-section-list-renderer yt-icon,
+            ytm-menu-renderer svg, .menu-button svg {
+                color: #14141C !important;
+                fill: #14141C !important;
+            }
+            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
+            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline {
+                background-color: rgba(0,0,0,0.06) !important;
+                color: #14141C !important;
+            }
+            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
+            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline * {
+                color: #14141C !important;
+                fill: #14141C !important;
+            }
+            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled {
+                background-color: #14141C !important;
+                color: #FFFFFF !important;
+            }
+            .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled * {
+                color: #FFFFFF !important;
+                fill: #FFFFFF !important;
+            }
+            .yt-badge-shape--thumbnail-default,
+            .yt-badge-shape--thumbnail-default *,
+            ytm-thumbnail-overlay-time-status-renderer,
+            ytm-thumbnail-overlay-time-status-renderer *,
+            .badge-shape-wiz--thumbnail-default,
+            .badge-shape-wiz--thumbnail-default *,
+            .media-item-thumbnail-container *,
+            .media-item-thumbnail-container svg,
+            #player-container-id *,
+            .player-container * {
+                color: #FFFFFF !important;
+                fill: #FFFFFF !important;
+            }
+            ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
+            ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
+            chip-shape[aria-selected="true"] button *,
+            button.ytChipShapeActive * {
+                color: $onAccentHex !important;
+                fill: $onAccentHex !important;
+            }
+            """.trimIndent()
+        } else {
+            ""
+        }
 
         val shortsRule = if (hideShorts) {
             """
@@ -95,6 +168,14 @@ object AdBlockScripts {
                     adBlock: $adBlockEnabled,
                     hideShorts: $hideShorts
                 };
+                try {
+                    if ($isLight) {
+                        document.documentElement.removeAttribute('dark');
+                        if (document.body) document.body.removeAttribute('dark');
+                    } else {
+                        document.documentElement.setAttribute('dark', '');
+                    }
+                } catch (e) {}
 
                 var css = document.getElementById('mochi-core-css');
                 if (!css) {
@@ -116,9 +197,22 @@ object AdBlockScripts {
                     .ytm-cinematic-container {
                         display: none !important;
                     }
-                    :root, html, body, ytm-app, ytm-watch {
+                    :root, html, html[dark], body, ytm-app, ytm-watch {
                         --ytm-mobile-topbar-height: 0px !important;
                         color-scheme: $colorScheme !important;
+                        --yt-spec-base-background: $bgColor !important;
+                        --yt-spec-raised-background: $cardColor !important;
+                        --yt-spec-menu-background: $cardColor !important;
+                        --yt-spec-general-background-a: $bgColor !important;
+                        --yt-spec-general-background-b: $cardColor !important;
+                        --yt-spec-text-primary: $primaryTextHex !important;
+                        --yt-spec-text-secondary: $secondaryTextHex !important;
+                        --yt-spec-icon-active-other: $primaryTextHex !important;
+                        --yt-spec-icon-inactive: $secondaryTextHex !important;
+                        --yt-spec-brand-icon-inactive: $secondaryTextHex !important;
+                        --yt-spec-badge-chip-background: $subtleLayerHex !important;
+                        --yt-spec-10-percent-layer: $subtleLayerHex !important;
+                        --yt-spec-outline: $outlineHex !important;
                     }
                     html, body, ytm-app, #app, .page-container,
                     ytm-watch, ytm-browse, ytm-search,
@@ -189,6 +283,7 @@ object AdBlockScripts {
                     .ytp-swatch-background-color {
                         background-color: $accentHex !important;
                     }
+                    $lightForceRules
                     ::-webkit-scrollbar { display: none !important; }
                     $adRule
                     $shortsRule
