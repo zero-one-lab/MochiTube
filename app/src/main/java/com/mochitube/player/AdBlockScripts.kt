@@ -17,8 +17,10 @@ object AdBlockScripts {
     )
 
     fun isAdUrl(url: String): Boolean {
-        val lower = url.lowercase()
-        return adUrlPatterns.any { lower.contains(it) }
+        for (i in adUrlPatterns.indices) {
+            if (url.contains(adUrlPatterns[i], ignoreCase = true)) return true
+        }
+        return false
     }
 
     fun buildInjectedJs(
@@ -158,6 +160,7 @@ object AdBlockScripts {
 
                 var prevMuted = null;
                 var lightweightTick = function() {
+                    if (window.__mochiViewHidden && !window.__mochiInBg && !window.__mochiInPip) return;
                     syncUrl();
                     var cfg = window.__mochiCfg;
                     if (!cfg) return;
@@ -183,8 +186,9 @@ object AdBlockScripts {
                     if (window.__mochiInBg || window.__mochiInPip) return;
 
                     if (cfg.hideShorts && location.pathname.indexOf('/watch') !== 0) {
-                        var links = document.querySelectorAll('a[href*="/shorts/"]');
+                        var links = document.querySelectorAll('a[href*="/shorts/"]:not([data-mochi-chk])');
                         for (var i = 0; i < links.length; i++) {
+                            links[i].setAttribute('data-mochi-chk', '1');
                             var card = links[i].closest('ytm-reel-shelf-renderer, ytm-rich-section-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer');
                             if (card && card.style.display !== 'none') card.style.display = 'none';
                         }
