@@ -15,17 +15,22 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -59,6 +64,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.ByteArrayInputStream
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
@@ -92,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     private var pipLayoutApplied = false
 
     private var fullScreenView: View? = null
+    private var fullScreenHost: FullscreenGestureContainer? = null
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
     private var savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var waitingMicRequest: PermissionRequest? = null
@@ -275,6 +282,246 @@ class MainActivity : AppCompatActivity() {
             runCatching { setPictureInPictureParams(makePipParams()) }
         }
         if (bgServiceRunning || isInPip()) startOrUpdateBgService()
+    }
+
+    private fun applyVideoZoom(scale: Float) {
+        val js = if (scale in 0.99f..1.01f) {
+            "(function(){var v=document.querySelector('video');if(v){v.style.removeProperty('transform');v.style.removeProperty('transform-origin');}})();"
+        } else {
+            val s = String.format(Locale.US, "%.3f", scale)
+            "(function(){var v=document.querySelector('video');if(v){var c=v.closest('.html5-video-container');if(c)c.style.overflow='hidden';v.style.setProperty('transform-origin','center center','important');v.style.setProperty('transform','scale($s)','important');}})();"
+        }
+        playerWebView.evaluateJavascript(js, null)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private inner class FullscreenGestureContainer(ctx: Context) : FrameLayout(ctx) {
+        private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+        private val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        private val barWidth = dp(124)
+
+        private var mode = 0
+        private var downX = 0f
+        private var downY = 0f
+        private var startVal = 0f
+        private var lastAppliedVol = -1
+        private var currentBrightness = -1f
+        private var rawZoom = 1f
+        private var lastSentZoom = 1f
+        private var isPinching = false
+        private var lastScaleEvTime = -1L
+
+        private val hudBox: LinearLayout
+        private val hudLabel: TextView
+        private val hudFill: View
+        private val hideHudTask = Runnable {
+            hudBox.animate().alpha(0f).setDuration(220).withEndAction { hudBox.visibility = View.GONE }.start()
+        }
+
+        private val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                isPinching = true
+                mode = 3
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                rawZoom = (rawZoom * detector.scaleFactor).coerceIn(0.6f, 3.0f)
+                val shown = if (rawZoom in 0.96f..1.04f) 1.0f else rawZoom
+                if (abs(shown - lastSentZoom) >= 0.015f || (shown == 1.0f && lastSentZoom != 1.0f)) {
+                    lastSentZoom = shown
+                    applyVideoZoom(shown)
+                }
+                val label = if (shown == 1.0f) "🔍 1.0x (Mặc định)" else String.format(Locale.US, "🔍 %.2fx", shown)
+                val pct = ((shown - 0.6f) / 2.4f).coerceIn(0f, 1f)
+                showHud(label, pct)
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                if (rawZoom in 0.96f..1.04f) {
+                    rawZoom = 1.0f
+                    lastSentZoom = 1.0f
+                    applyVideoZoom(1.0f)
+                }
+                scheduleHideHud()
+            }
+        })
+
+        init {
+            hudLabel = TextView(ctx).apply {
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            hudFill = View(ctx).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#FF3B6B"))
+                    cornerRadius = dp(3).toFloat()
+                }
+                layoutParams = FrameLayout.LayoutParams(0, dp(4))
+            }
+            val track = FrameLayout(ctx).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#55FFFFFF"))
+                    cornerRadius = dp(3).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(barWidth, dp(4)).apply { topMargin = dp(6) }
+                addView(hudFill)
+            }
+            hudBox = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                visibility = View.GONE
+                isClickable = false
+                isFocusable = false
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#CC141414"))
+                    cornerRadius = dp(16).toFloat()
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                ).apply { topMargin = dp(24) }
+                addView(hudLabel)
+                addView(track)
+            }
+        }
+
+        fun attachHudOverlay() {
+            if (hudBox.parent == null) addView(hudBox)
+            hudBox.bringToFront()
+        }
+
+        fun resetZoom() {
+            removeCallbacks(hideHudTask)
+            rawZoom = 1.0f
+            lastSentZoom = 1.0f
+            applyVideoZoom(1.0f)
+        }
+
+        private fun feedScale(ev: MotionEvent) {
+            if (ev.eventTime != lastScaleEvTime) {
+                lastScaleEvTime = ev.eventTime
+                scaleDetector.onTouchEvent(ev)
+            }
+        }
+
+        private fun readInitialBrightness(): Float {
+            val winB = this@MainActivity.window.attributes.screenBrightness
+            if (winB in 0.01f..1.0f) return winB
+            val sysFloat = runCatching {
+                Settings.System.getFloat(this@MainActivity.contentResolver, "screen_brightness_float")
+            }.getOrNull()
+            if (sysFloat != null && sysFloat in 0.01f..1.0f) return sysFloat
+            val sysInt = runCatching {
+                Settings.System.getInt(this@MainActivity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            }.getOrDefault(128)
+            return (sysInt / 255f).coerceIn(0.05f, 1.0f)
+        }
+
+        private fun showHud(text: String, progress: Float) {
+            removeCallbacks(hideHudTask)
+            hudBox.animate().cancel()
+            hudBox.alpha = 1f
+            hudBox.visibility = View.VISIBLE
+            hudLabel.text = text
+            val lp = hudFill.layoutParams
+            lp.width = (barWidth * progress.coerceIn(0f, 1f)).roundToInt()
+            hudFill.layoutParams = lp
+        }
+
+        private fun scheduleHideHud() {
+            removeCallbacks(hideHudTask)
+            postDelayed(hideHudTask, 650)
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            feedScale(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    mode = 0
+                    isPinching = false
+                    downX = ev.x
+                    downY = ev.y
+                    lastAppliedVol = -1
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (ev.pointerCount >= 2) {
+                        mode = 3
+                        isPinching = true
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (ev.pointerCount >= 2 || isPinching) {
+                        mode = 3
+                        return true
+                    }
+                    val safeY = downY > dp(36) && downY < (height - dp(52))
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (safeY && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.35f) {
+                        if (downX < width / 2f) {
+                            mode = 1
+                            if (currentBrightness < 0f) currentBrightness = readInitialBrightness()
+                            startVal = currentBrightness
+                        } else {
+                            mode = 2
+                            startVal = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+                            lastAppliedVol = startVal.toInt()
+                        }
+                        downY = ev.y
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            feedScale(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount >= 2) {
+                    mode = 3
+                    isPinching = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!isPinching && ev.pointerCount == 1) {
+                        val range = (height * 0.65f).coerceAtLeast(1f)
+                        val delta = (downY - ev.y) / range
+                        if (mode == 1) {
+                            val b = (startVal + delta).coerceIn(0.01f, 1.0f)
+                            currentBrightness = b
+                            this@MainActivity.window.attributes = this@MainActivity.window.attributes.apply {
+                                screenBrightness = b
+                            }
+                            showHud("☀️ ${(b * 100).roundToInt()}%", b)
+                        } else if (mode == 2) {
+                            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val rawVol = (startVal + delta * maxVol).coerceIn(0f, maxVol.toFloat())
+                            val intVol = rawVol.roundToInt().coerceIn(0, maxVol)
+                            if (intVol != lastAppliedVol) {
+                                lastAppliedVol = intVol
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, intVol, 0)
+                            }
+                            val pct = rawVol / maxVol.toFloat()
+                            val icon = if (intVol == 0) "🔇" else "🔊"
+                            showHud("$icon ${(pct * 100).roundToInt()}%", pct)
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    mode = 0
+                    isPinching = false
+                    scheduleHideHud()
+                }
+            }
+            return true
+        }
     }
 
     private fun handleVideoSwipeDown(view: View, ev: MotionEvent): Boolean {
@@ -756,7 +1003,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onShowCustomView(view: View?, cb: CustomViewCallback?) {
-            if (fullScreenView != null) {
+            if (fullScreenView != null || view == null) {
                 cb?.onCustomViewHidden()
                 return
             }
@@ -765,7 +1012,13 @@ class MainActivity : AppCompatActivity() {
             fullScreenCallback = cb
             rotateForFullscreen()
             shellColumn.visibility = View.GONE
-            rootFrame.addView(fullScreenView, fullLp())
+            val host = FullscreenGestureContainer(this@MainActivity).apply {
+                layoutParams = fullLp()
+                addView(view, fullLp())
+                attachHudOverlay()
+            }
+            fullScreenHost = host
+            rootFrame.addView(host, fullLp())
             toggleSystemBars(false)
         }
 
@@ -798,7 +1051,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun leaveFullscreen() {
-        fullScreenView?.let { rootFrame.removeView(it) }
+        fullScreenHost?.resetZoom()
+        fullScreenHost?.removeAllViews()
+        fullScreenHost?.let { rootFrame.removeView(it) }
+        fullScreenHost = null
         fullScreenView = null
         fullScreenCallback?.onCustomViewHidden()
         fullScreenCallback = null
@@ -833,6 +1089,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: Configuration) {
         super.onPictureInPictureModeChanged(inPip, cfg)
         if (inPip) {
+            fullScreenHost?.resetZoom()
             setBarsVisible(false, false)
             if (!bgServiceRunning) startOrUpdateBgService()
             setPipVideoOnly(true)
