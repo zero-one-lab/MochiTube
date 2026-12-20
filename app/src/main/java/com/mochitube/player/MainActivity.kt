@@ -172,7 +172,7 @@ class MainActivity : AppCompatActivity() {
 
     private val miniOutline = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
-            outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+            outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
         }
     }
 
@@ -483,10 +483,11 @@ class MainActivity : AppCompatActivity() {
                 miniBar.visibility = View.VISIBLE
                 updateMiniBarUi()
                 updateMiniPositions()
-                playerWebView.elevation = dp(9).toFloat()
+                playerWebView.elevation = dp(11).toFloat()
                 playerWebView.outlineProvider = miniOutline
                 playerWebView.clipToOutline = true
                 playerWebView.visibility = View.VISIBLE
+                playerWebView.bringToFront()
                 setVideoOnlyCss(active = true, inMini = true, force = true)
             }
             PlayerState.EXPANDED -> {
@@ -548,7 +549,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             isClickable = true
             isFocusable = true
-            elevation = dp(10).toFloat()
+            elevation = dp(8).toFloat()
             background = GradientDrawable().apply {
                 setColor(themeCardBg())
                 cornerRadius = dp(18).toFloat()
@@ -825,10 +826,11 @@ class MainActivity : AppCompatActivity() {
         miniBar.visibility = View.VISIBLE
         updateMiniBarUi()
         updateMiniPositions()
-        playerWebView.elevation = dp(9).toFloat()
+        playerWebView.elevation = dp(11).toFloat()
         playerWebView.outlineProvider = miniOutline
         playerWebView.clipToOutline = true
         playerWebView.visibility = View.VISIBLE
+        playerWebView.bringToFront()
         setVideoOnlyCss(active = true, inMini = true, force = true)
         playerWebView.postDelayed({
             if (!isFinishing && !isDestroyed && playerState == PlayerState.MINI) keepPlayingOnceIfNeeded()
@@ -1712,7 +1714,7 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(22))
+            setPadding(dp(16), dp(10), dp(16), dp(16))
         }
 
         val handle = View(this).apply {
@@ -1720,16 +1722,16 @@ class MainActivity : AppCompatActivity() {
                 setColor(Color.parseColor("#3DFFFFFF"))
                 cornerRadius = dp(3).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(16)
+                bottomMargin = dp(12)
             }
         }
         root.addView(handle)
 
         val heroTitle = TextView(this).apply {
             text = buildBrandTitleSpannable(currentTheme.accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         val versionBadge = TextView(this).apply {
@@ -1745,15 +1747,15 @@ class MainActivity : AppCompatActivity() {
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16) }
+            ).apply { bottomMargin = dp(12) }
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(brandLogoDrawable())
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1768,11 +1770,11 @@ class MainActivity : AppCompatActivity() {
                 addView(TextView(this@MainActivity).apply {
                     text = "Chặn quảng cáo • Phát nền • PiP"
                     setTextColor(Color.parseColor("#9A9AA8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(3) }
+                    ).apply { topMargin = dp(2) }
                 })
             })
         }
@@ -1781,20 +1783,20 @@ class MainActivity : AppCompatActivity() {
         fun sectionHeader(title: String): TextView = TextView(this).apply {
             text = title
             setTextColor(Color.parseColor("#A4A4B4"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(4), 0, 0, dp(8))
+            setPadding(dp(4), 0, 0, dp(6))
         }
 
         root.addView(sectionHeader("CHỦ ĐỀ MÀU SẮC"))
 
         val swatchCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(14), dp(10), dp(10))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16) }
+            ).apply { bottomMargin = dp(12) }
         }
 
         val swatchDots = mutableListOf<Triple<AppTheme, FrameLayout, TextView>>()
@@ -1805,16 +1807,16 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16) }
+            ).apply { bottomMargin = dp(12) }
         }
         val updateBtn = TextView(this).apply {
             text = "Kiểm tra bản cập nhật"
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(46)
+                dp(44)
             ).apply { bottomMargin = dp(8) }
             setOnClickListener {
                 sheet.dismiss()
@@ -1825,9 +1827,9 @@ class MainActivity : AppCompatActivity() {
             text = "Đóng"
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#B6B6C4"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40))
             setOnClickListener { sheet.dismiss() }
         }
 
@@ -1906,13 +1908,13 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    if (rowIdx > 0) topMargin = dp(12)
+                    if (rowIdx > 0) topMargin = dp(8)
                 }
             }
             chunk.forEach { item ->
                 val ring = FrameLayout(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    setPadding(dp(3), dp(3), dp(3), dp(3))
                 }
                 val dot = FrameLayout(this).apply {
                     layoutParams = fullLp()
@@ -1983,7 +1985,7 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(13), dp(14), dp(13))
+                setPadding(dp(14), dp(10), dp(12), dp(10))
                 setOnClickListener { sw.toggle() }
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
