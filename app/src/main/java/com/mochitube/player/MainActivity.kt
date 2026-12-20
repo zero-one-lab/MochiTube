@@ -763,11 +763,53 @@ class MainActivity : AppCompatActivity() {
             """
             (function(){
                 window.__mochiInPip=false;
+                window.__mochiInBg=false;
                 var s=document.getElementById('mochi-pip-css');
                 if(s)s.remove();
+                window.dispatchEvent(new Event('resize'));
             })();
             """.trimIndent()
         }
+        playerWebView.evaluateJavascript(js, null)
+    }
+
+    private fun syncPlayerUiAfterPip() {
+        if (isInPip() || !isMediaPage()) return
+        val js = """
+            (function(){
+                window.__mochiInPip=false;
+                window.__mochiInBg=false;
+                var v=document.querySelector('video');
+                var mp=document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                if(!v)return;
+                if(!v.paused && !v.ended){
+                    window.__mochiManualPause=false;
+                    v.dispatchEvent(new Event('play'));
+                    v.dispatchEvent(new Event('playing'));
+                    if(mp){
+                        mp.classList.remove('paused-mode');
+                        mp.classList.add('playing-mode');
+                        try{
+                            if(typeof mp.getPlayerState==='function' && mp.getPlayerState()!==1 && typeof mp.playVideo==='function'){
+                                mp.playVideo();
+                            }
+                        }catch(e){}
+                    }
+                    if(window.MochiBridge){
+                        window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);
+                    }
+                } else if(v.paused && !v.ended){
+                    v.dispatchEvent(new Event('pause'));
+                    if(mp){
+                        mp.classList.remove('playing-mode');
+                        mp.classList.add('paused-mode');
+                    }
+                    if(window.MochiBridge){
+                        window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',false);
+                    }
+                }
+            })();
+        """.trimIndent()
         playerWebView.evaluateJavascript(js, null)
     }
 
@@ -1057,11 +1099,15 @@ class MainActivity : AppCompatActivity() {
             if (!bgServiceRunning) startOrUpdateBgService()
             setPipVideoOnly(true)
             playerWebView.postDelayed({
-                if (isInPip()) keepPlayingOnceIfNeeded()
+                if (!isFinishing && !isDestroyed && isInPip()) keepPlayingOnceIfNeeded()
             }, 400)
         } else {
             setPipVideoOnly(false)
             syncChrome(playerWebView.url ?: activeUrl)
+            syncPlayerUiAfterPip()
+            playerWebView.postDelayed({
+                if (!isFinishing && !isDestroyed) syncPlayerUiAfterPip()
+            }, 350)
         }
     }
 
@@ -1085,6 +1131,7 @@ class MainActivity : AppCompatActivity() {
         if (!isInPip()) {
             stopBgService()
             playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;", null)
+            syncPlayerUiAfterPip()
         }
         UpdateChecker.resumePendingInstallIfAllowed(this)
     }
