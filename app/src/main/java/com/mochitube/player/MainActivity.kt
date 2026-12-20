@@ -1222,22 +1222,27 @@ class MainActivity : AppCompatActivity() {
         private val lockBtn = TextView(ctx).apply {
             text = "🔓"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             visibility = View.GONE
             elevation = dp(14).toFloat()
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minWidth = dp(42)
+            minHeight = dp(38)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#CC14141C"))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#3DFFFFFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START or Gravity.CENTER_VERTICAL
-            ).apply { leftMargin = dp(16) }
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = dp(20)
+                rightMargin = dp(24)
+            }
             setOnClickListener {
                 isScreenLocked = !isScreenLocked
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1553,7 +1558,7 @@ class MainActivity : AppCompatActivity() {
             if (isScreenLocked) {
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                     showLockBtn()
-                    showHud("🔒 Đã khóa • Bấm ổ khóa bên trái để mở", 1f)
+                    showHud("🔒 Đã khóa • Bấm nút góc trên phải để mở", 1f)
                     scheduleHideHud()
                 }
                 return true
@@ -1566,6 +1571,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (isTouchOnLockBtn(ev)) return false
             if (isScreenLocked) return true
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

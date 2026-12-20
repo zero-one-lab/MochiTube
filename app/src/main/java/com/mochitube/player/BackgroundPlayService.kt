@@ -10,6 +10,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -190,35 +195,62 @@ class BackgroundPlayService : Service() {
 
     private fun activeArtBitmap(): Bitmap? = videoThumbArt ?: brandArt
 
+    private fun makeRoundedSquareBitmap(src: Bitmap, outSize: Int = 256): Bitmap {
+        val side = min(src.width, src.height)
+        val x = (src.width - side) / 2
+        val y = (src.height - side) / 2
+        val square = Bitmap.createBitmap(src, x, y, side, side)
+        val scaled = Bitmap.createScaledBitmap(square, outSize, outSize, true)
+        if (square !== src && square !== scaled) square.recycle()
+
+        val out = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        val radius = outSize * 0.22f
+        canvas.drawRoundRect(RectF(0f, 0f, outSize.toFloat(), outSize.toFloat()), radius, radius, paint)
+        scaled.recycle()
+        return out
+    }
+
+    private fun fetchBitmap(urlStr: String): Bitmap? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4500
+                readTimeout = 4500
+                setRequestProperty("User-Agent", "MochiTube-Android")
+            }
+            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val decoded = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                conn.disconnect()
+                decoded
+            } else {
+                conn.disconnect()
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun loadVideoThumbnail(videoId: String) {
         lastThumbVideoId = videoId
         thumbExecutor.execute {
-            val bmp = try {
-                val url = URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                    setRequestProperty("User-Agent", "MochiTube-Android")
+            val raw = fetchBitmap("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg")
+                ?: fetchBitmap("https://i.ytimg.com/vi/$videoId/mqdefault.jpg")
+                ?: fetchBitmap("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")?.let { hq ->
+                    // hqdefault (480x360) has 12.5% black bars top & bottom — strip them first
+                    val bar = (hq.height * 0.13f).toInt()
+                    val innerH = (hq.height - bar * 2).coerceAtLeast(1)
+                    val trimmed = Bitmap.createBitmap(hq, 0, bar, hq.width, innerH)
+                    if (trimmed !== hq) hq.recycle()
+                    trimmed
                 }
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                    val decoded = conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                    conn.disconnect()
-                    if (decoded != null) {
-                        val side = min(decoded.width, decoded.height)
-                        val x = (decoded.width - side) / 2
-                        val y = (decoded.height - side) / 2
-                        val cropped = Bitmap.createBitmap(decoded, x, y, side, side)
-                        val scaled = Bitmap.createScaledBitmap(cropped, 256, 256, true)
-                        if (cropped !== decoded && cropped !== scaled) cropped.recycle()
-                        if (decoded !== scaled) decoded.recycle()
-                        scaled
-                    } else null
-                } else {
-                    conn.disconnect()
-                    null
-                }
-            } catch (_: Exception) {
-                null
+            val bmp = raw?.let {
+                val rounded = makeRoundedSquareBitmap(it, 256)
+                it.recycle()
+                rounded
             }
             if (bmp != null && lastThumbVideoId == videoId) {
                 mainHandler.post {
