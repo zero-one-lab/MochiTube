@@ -7,92 +7,243 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 
 class BackgroundPlayService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "mochitube_playback_channel"
-        private const val NOTIFICATION_ID = 1001
-        const val ACTION_STOP = "com.mochitube.player.ACTION_STOP"
+        const val CHANNEL_ID = "mochitube_media_playback"
+        const val NOTIF_ID = 1001
+
+        const val ACTION_UPDATE = "com.mochitube.player.ACTION_BG_UPDATE"
+        const val ACTION_PLAY = "com.mochitube.player.ACTION_MEDIA_PLAY"
+        const val ACTION_PAUSE = "com.mochitube.player.ACTION_MEDIA_PAUSE"
+        const val ACTION_PLAY_PAUSE = "com.mochitube.player.ACTION_MEDIA_PLAY_PAUSE"
+        const val ACTION_NEXT = "com.mochitube.player.ACTION_MEDIA_NEXT"
+        const val ACTION_PREV = "com.mochitube.player.ACTION_MEDIA_PREV"
+
+        const val EXTRA_TITLE = "extra_title"
+        const val EXTRA_IS_PLAYING = "extra_is_playing"
     }
+
+    private var mediaSession: MediaSession? = null
+    private var currentTitle: String = "MochiTube"
+    private var isPlaying: Boolean = true
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        ensureChannel()
+
+        mediaSession = MediaSession(this, "MochiTubeSession").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() {
+                    isPlaying = true
+                    dispatchToPlayer(ACTION_PLAY)
+                    refreshNotification()
+                }
+
+                override fun onPause() {
+                    isPlaying = false
+                    dispatchToPlayer(ACTION_PAUSE)
+                    refreshNotification()
+                }
+
+                override fun onSkipToNext() {
+                    isPlaying = true
+                    dispatchToPlayer(ACTION_NEXT)
+                    refreshNotification()
+                }
+
+                override fun onSkipToPrevious() {
+                    isPlaying = true
+                    dispatchToPlayer(ACTION_PREV)
+                    refreshNotification()
+                }
+            })
+            isActive = true
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_PLAY_PAUSE -> {
+                isPlaying = !isPlaying
+                dispatchToPlayer(if (isPlaying) ACTION_PLAY else ACTION_PAUSE)
+            }
+            ACTION_PLAY -> {
+                isPlaying = true
+                dispatchToPlayer(ACTION_PLAY)
+            }
+            ACTION_PAUSE -> {
+                isPlaying = false
+                dispatchToPlayer(ACTION_PAUSE)
+            }
+            ACTION_NEXT -> {
+                isPlaying = true
+                dispatchToPlayer(ACTION_NEXT)
+            }
+            ACTION_PREV -> {
+                isPlaying = true
+                dispatchToPlayer(ACTION_PREV)
+            }
+            ACTION_UPDATE, null -> {
+                val incomingTitle = intent?.getStringExtra(EXTRA_TITLE)
+                if (!incomingTitle.isNullOrBlank()) {
+                    currentTitle = incomingTitle
+                }
+                if (intent?.hasExtra(EXTRA_IS_PLAYING) == true) {
+                    isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
+                }
+            }
         }
 
+        syncSessionState()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
+            startForeground(
+                NOTIF_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             )
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(NOTIF_ID, notification)
         }
-
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    private fun dispatchToPlayer(action: String) {
+        sendBroadcast(Intent(action).setPackage(packageName))
+    }
+
+    private fun refreshNotification() {
+        syncSessionState()
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.notify(NOTIF_ID, buildNotification())
+    }
+
+    private fun syncSessionState() {
+        val session = mediaSession ?: return
+        val allowedActions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS
+
+        val playbackState = PlaybackState.Builder()
+            .setActions(allowedActions)
+            .setState(
+                if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                if (isPlaying) 1.0f else 0.0f
+            )
+            .build()
+
+        val metadata = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "MochiTube")
+            .build()
+
+        session.setPlaybackState(playbackState)
+        session.setMetadata(metadata)
+    }
+
+    private fun actionIntent(action: String, code: Int): PendingIntent {
+        val intent = Intent(this, BackgroundPlayService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this,
+            code,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
 
     private fun buildNotification(): Notification {
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val openPendingIntent = PendingIntent.getActivity(
+        val openPending = PendingIntent.getActivity(
             this,
             0,
-            openAppIntent,
+            launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = Intent(this, BackgroundPlayService::class.java).apply {
-            action = ACTION_STOP
+        val prevAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            "Trước",
+            actionIntent(ACTION_PREV, 10)
+        ).build()
+
+        val toggleIcon = if (isPlaying) {
+            android.R.drawable.ic_media_pause
+        } else {
+            android.R.drawable.ic_media_play
         }
-        val stopPendingIntent = PendingIntent.getService(
-            this,
-            1,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val toggleLabel = if (isPlaying) "Tạm dừng" else "Phát"
+        val toggleAction = Notification.Action.Builder(
+            Icon.createWithResource(this, toggleIcon),
+            toggleLabel,
+            actionIntent(ACTION_PLAY_PAUSE, 11)
+        ).build()
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("MochiTube đang chạy nền")
-            .setContentText("Chạm để quay lại video")
+        val nextAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            "Tiếp theo",
+            actionIntent(ACTION_NEXT, 12)
+        ).build()
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val style = Notification.MediaStyle()
+            .setShowActionsInCompactView(0, 1, 2)
+        mediaSession?.sessionToken?.let { style.setMediaSession(it) }
+
+        return builder
             .setSmallIcon(R.drawable.ic_notif_play)
-            .setContentIntent(openPendingIntent)
-            .addAction(0, "Tắt chạy nền", stopPendingIntent)
-            .setOngoing(true)
-            .setSilent(true)
+            .setContentTitle(currentTitle)
+            .setContentText(if (isPlaying) "Đang phát nền" else "Đã tạm dừng")
+            .setContentIntent(openPending)
+            .setOngoing(isPlaying)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(prevAction)
+            .addAction(toggleAction)
+            .addAction(nextAction)
+            .setStyle(style)
             .build()
     }
 
-    private fun createNotificationChannel() {
+    private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Phát nền MochiTube",
+                "Điều khiển phát nhạc MochiTube",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Giữ âm thanh phát liên tục khi tắt màn hình"
+                description = "Hiện nút Trước, Tạm dừng/Phát và Tiếp theo khi phát nền"
                 setShowBadge(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
+            manager?.createNotificationChannel(channel)
         }
     }
+
+    override fun onDestroy() {
+        mediaSession?.isActive = false
+        mediaSession?.release()
+        mediaSession = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
 }
