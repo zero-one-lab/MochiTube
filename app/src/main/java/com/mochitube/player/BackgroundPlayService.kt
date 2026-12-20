@@ -5,14 +5,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 
 class BackgroundPlayService : Service() {
 
@@ -29,38 +34,90 @@ class BackgroundPlayService : Service() {
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
+
+        private const val WAKELOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
     }
 
     private var mediaSession: MediaSession? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
     private var currentTitle: String = "MochiTube"
     private var isPlaying: Boolean = true
+    private var pausedByTransientLoss: Boolean = false
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                pausedByTransientLoss = false
+                if (isPlaying) {
+                    isPlaying = false
+                    releaseWakeLock()
+                    dispatchToPlayer(ACTION_PAUSE)
+                    refreshNotification()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (isPlaying) {
+                    pausedByTransientLoss = true
+                    isPlaying = false
+                    releaseWakeLock()
+                    dispatchToPlayer(ACTION_PAUSE)
+                    refreshNotification()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (pausedByTransientLoss) {
+                    pausedByTransientLoss = false
+                    isPlaying = true
+                    acquireWakeLock()
+                    dispatchToPlayer(ACTION_PLAY)
+                    refreshNotification()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         mediaSession = MediaSession(this, "MochiTubeSession").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
+                    pausedByTransientLoss = false
                     isPlaying = true
+                    requestAudioFocus()
+                    acquireWakeLock()
                     dispatchToPlayer(ACTION_PLAY)
                     refreshNotification()
                 }
 
                 override fun onPause() {
+                    pausedByTransientLoss = false
                     isPlaying = false
+                    releaseWakeLock()
+                    abandonAudioFocus()
                     dispatchToPlayer(ACTION_PAUSE)
                     refreshNotification()
                 }
 
                 override fun onSkipToNext() {
+                    pausedByTransientLoss = false
                     isPlaying = true
+                    requestAudioFocus()
+                    acquireWakeLock()
                     dispatchToPlayer(ACTION_NEXT)
                     refreshNotification()
                 }
 
                 override fun onSkipToPrevious() {
+                    pausedByTransientLoss = false
                     isPlaying = true
+                    requestAudioFocus()
+                    acquireWakeLock()
                     dispatchToPlayer(ACTION_PREV)
                     refreshNotification()
                 }
@@ -72,23 +129,44 @@ class BackgroundPlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLAY_PAUSE -> {
+                pausedByTransientLoss = false
                 isPlaying = !isPlaying
-                dispatchToPlayer(if (isPlaying) ACTION_PLAY else ACTION_PAUSE)
+                if (isPlaying) {
+                    requestAudioFocus()
+                    acquireWakeLock()
+                    dispatchToPlayer(ACTION_PLAY)
+                } else {
+                    releaseWakeLock()
+                    abandonAudioFocus()
+                    dispatchToPlayer(ACTION_PAUSE)
+                }
             }
             ACTION_PLAY -> {
+                pausedByTransientLoss = false
                 isPlaying = true
+                requestAudioFocus()
+                acquireWakeLock()
                 dispatchToPlayer(ACTION_PLAY)
             }
             ACTION_PAUSE -> {
+                pausedByTransientLoss = false
                 isPlaying = false
+                releaseWakeLock()
+                abandonAudioFocus()
                 dispatchToPlayer(ACTION_PAUSE)
             }
             ACTION_NEXT -> {
+                pausedByTransientLoss = false
                 isPlaying = true
+                requestAudioFocus()
+                acquireWakeLock()
                 dispatchToPlayer(ACTION_NEXT)
             }
             ACTION_PREV -> {
+                pausedByTransientLoss = false
                 isPlaying = true
+                requestAudioFocus()
+                acquireWakeLock()
                 dispatchToPlayer(ACTION_PREV)
             }
             ACTION_UPDATE, null -> {
@@ -98,6 +176,16 @@ class BackgroundPlayService : Service() {
                 }
                 if (intent?.hasExtra(EXTRA_IS_PLAYING) == true) {
                     isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
+                }
+                if (isPlaying) {
+                    pausedByTransientLoss = false
+                    requestAudioFocus()
+                    acquireWakeLock()
+                } else {
+                    releaseWakeLock()
+                    if (!pausedByTransientLoss) {
+                        abandonAudioFocus()
+                    }
                 }
             }
         }
@@ -114,6 +202,63 @@ class BackgroundPlayService : Service() {
             startForeground(NOTIF_ID, notification)
         }
         return START_STICKY
+    }
+
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+                .also { audioFocusRequest = it }
+            am.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(audioFocusListener)
+        }
+    }
+
+    private fun acquireWakeLock() {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val lock = wakeLock ?: pm.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "MochiTube:MediaPlaybackWakeLock"
+        ).apply {
+            setReferenceCounted(false)
+            wakeLock = this
+        }
+        if (!lock.isHeld) {
+            runCatching { lock.acquire(WAKELOCK_TIMEOUT_MS) }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        if (lock.isHeld) {
+            runCatching { lock.release() }
+        }
     }
 
     private fun dispatchToPlayer(action: String) {
@@ -239,6 +384,9 @@ class BackgroundPlayService : Service() {
     }
 
     override fun onDestroy() {
+        pausedByTransientLoss = false
+        releaseWakeLock()
+        abandonAudioFocus()
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
