@@ -9,7 +9,10 @@ object AdBlockScripts {
         "adservice.google.",
         "pagead2.googlesyndication.com",
         "/pagead/",
+        "/pcs/activeview",
         "/api/stats/ads",
+        "/api/stats/atr",
+        "/ad_data_204",
         "/ptracking",
         "/get_midroll_info",
         "s0.2mdn.net",
@@ -55,14 +58,30 @@ object AdBlockScripts {
         val adRule = if (adBlockEnabled) {
             """
             ytm-promoted-sparkles-web-renderer,
+            ytm-promoted-sparkles-text-search-renderer,
             ytm-promoted-video-renderer,
+            ytm-promoted-item-renderer,
             ytm-companion-ad-renderer,
+            ytm-companion-slot,
             ytm-statement-banner-renderer,
+            ytm-banner-promo-renderer,
+            ytm-display-ad-renderer,
+            ytm-feed-ad-unit-renderer,
+            ytm-in-feed-ad-layout-renderer,
+            ytm-ad-slot-renderer,
+            ytm-search-pyv-renderer,
+            ytm-brand-video-singleton-renderer,
+            ytm-video-display-full-buttoned-ad-renderer,
+            ytm-product-carousel-ad-renderer,
             ad-slot-renderer,
+            ad-badge-view-model,
             .ad-container,
             .ytp-ad-module,
             .ytp-ad-overlay-slot,
-            ytm-mealbar-promo-renderer {
+            ytm-mealbar-promo-renderer,
+            ytm-rich-item-renderer:has(ad-slot-renderer, ytm-ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, ytm-display-ad-renderer, ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]),
+            ytm-video-with-context-renderer:has(ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]),
+            ytm-compact-video-renderer:has(ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]) {
                 display: none !important;
             }
             """.trimIndent()
@@ -204,6 +223,58 @@ object AdBlockScripts {
                 syncUrl();
 
                 var prevMuted = null;
+                var adLabelRe = /^(được tài trợ|quảng cáo|sponsored|스폰서|광고)(\s*[·•\-:]|\s*${'$'})/i;
+                var hideFeedAds = function() {
+                    var adNodes = document.querySelectorAll('ytm-ad-slot-renderer, ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, ytm-display-ad-renderer, ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]');
+                    for (var i = 0; i < adNodes.length; i++) {
+                        var wrap = adNodes[i].closest('ytm-rich-item-renderer, ytm-ad-slot-renderer, ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer') || adNodes[i];
+                        if (wrap && wrap.style.display !== 'none') wrap.style.display = 'none';
+                    }
+                    var badges = document.querySelectorAll('.yt-badge-shape__text:not([data-mochi-adchk]), .badge-style-type-ad:not([data-mochi-adchk]), ytm-badge-and-byline-renderer span:not([data-mochi-adchk]), .ad-simple-attributed-string:not([data-mochi-adchk]), [class*="ad-badge"]:not([data-mochi-adchk]), [class*="sponsored"]:not([data-mochi-adchk])');
+                    for (var j = 0; j < badges.length; j++) {
+                        badges[j].setAttribute('data-mochi-adchk', '1');
+                        var txt = (badges[j].textContent || '').trim();
+                        if (adLabelRe.test(txt)) {
+                            var card = badges[j].closest('ytm-rich-item-renderer, ytm-ad-slot-renderer, ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer');
+                            if (card && card.style.display !== 'none') card.style.display = 'none';
+                        }
+                    }
+                };
+                var skipVideoAd = function() {
+                    var cfg = window.__mochiCfg;
+                    if (!cfg || !cfg.adBlock) return;
+                    var player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                    var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+                    var v = document.querySelector('video');
+                    if (isAd && v) {
+                        var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[aria-label*="Skip"], button[aria-label*="Bỏ qua"], button[aria-label*="건너뛰기"]');
+                        if (skipBtn) skipBtn.click();
+                        if (prevMuted === null) prevMuted = v.muted;
+                        v.muted = true;
+                        if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
+                        v.playbackRate = 16.0;
+                    } else if (prevMuted !== null && v) {
+                        v.muted = prevMuted;
+                        v.playbackRate = 1.0;
+                        prevMuted = null;
+                    }
+                };
+                try {
+                    var adMoRaf = 0;
+                    var adMo = new MutationObserver(function() {
+                        if (window.__mochiViewHidden && !window.__mochiInBg && !window.__mochiInPip) return;
+                        if (adMoRaf) return;
+                        adMoRaf = requestAnimationFrame(function() {
+                            adMoRaf = 0;
+                            if (window.__mochiCfg && window.__mochiCfg.adBlock) {
+                                skipVideoAd();
+                                if (!window.__mochiInBg && !window.__mochiInPip) hideFeedAds();
+                            }
+                        });
+                    });
+                    if (document.body) adMo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+                } catch (e) {}
+
                 var lightweightTick = function() {
                     if (window.__mochiViewHidden && !window.__mochiInBg && !window.__mochiInPip) return;
                     syncUrl();
@@ -211,21 +282,8 @@ object AdBlockScripts {
                     if (!cfg) return;
 
                     if (cfg.adBlock) {
-                        var player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
-                        var isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
-                        var v = document.querySelector('video');
-                        if (isAd && v) {
-                            var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button');
-                            if (skipBtn) skipBtn.click();
-                            if (prevMuted === null) prevMuted = v.muted;
-                            v.muted = true;
-                            if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
-                            v.playbackRate = 16.0;
-                        } else if (prevMuted !== null && v) {
-                            v.muted = prevMuted;
-                            v.playbackRate = 1.0;
-                            prevMuted = null;
-                        }
+                        skipVideoAd();
+                        if (!window.__mochiInBg && !window.__mochiInPip) hideFeedAds();
                     }
 
                     if (window.__mochiInBg || window.__mochiInPip) return;
@@ -240,7 +298,8 @@ object AdBlockScripts {
                     }
                 };
 
-                setInterval(lightweightTick, 1200);
+                lightweightTick();
+                setInterval(lightweightTick, 1000);
             })();
         """.trimIndent()
     }
