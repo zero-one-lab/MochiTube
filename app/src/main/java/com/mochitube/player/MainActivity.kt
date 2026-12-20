@@ -163,6 +163,7 @@ class MainActivity : AppCompatActivity() {
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
     private var savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var waitingMicRequest: PermissionRequest? = null
+    private var settingsSheet: BottomSheetDialog? = null
 
     private var touchStartX = 0f
     private var touchStartY = 0f
@@ -1710,8 +1711,18 @@ class MainActivity : AppCompatActivity() {
         browseWebView.loadUrl("https://m.youtube.com/results?search_query=${Uri.encode(q)}")
     }
 
+    private fun dismissSettingsSheet() {
+        runCatching { settingsSheet?.dismiss() }
+        settingsSheet = null
+    }
+
     private fun openSettings() {
+        dismissSettingsSheet()
         val sheet = BottomSheetDialog(this)
+        settingsSheet = sheet
+        sheet.setOnDismissListener {
+            if (settingsSheet === sheet) settingsSheet = null
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(16))
@@ -2178,7 +2189,7 @@ class MainActivity : AppCompatActivity() {
         val js = if (active) {
             "(function(){window.__mochiInPip=$pipFlag;window.__mochiInMini=$miniFlag;window.scrollTo(0,0);" +
                 "var s=document.getElementById('mochi-pip-css');if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}" +
-                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
+                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar,ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,.bottom-sheet-media-menu-item,tp-yt-paper-dialog,.dialog-container,.ytp-settings-menu,.ytp-popup,ytm-engagement-panel-section-list-renderer{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
         } else {
             "(function(){window.__mochiInPip=false;window.__mochiInMini=false;window.__mochiInBg=false;var s=document.getElementById('mochi-pip-css');if(s)s.remove();window.dispatchEvent(new Event('resize'));})();"
         }
@@ -2715,6 +2726,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: Configuration) {
         super.onPictureInPictureModeChanged(inPip, cfg)
         if (inPip) {
+            dismissSettingsSheet()
             hidePlayerLoadingMaskImmediate()
             fullScreenHost?.resetZoom()
             rootFrame.setPadding(0, 0, 0, 0)
@@ -2726,6 +2738,7 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.outlineProvider = ViewOutlineProvider.BACKGROUND
                 playerWebView.layoutParams = fullLp()
                 playerWebView.visibility = View.VISIBLE
+                playerWebView.bringToFront()
                 setVideoOnlyCss(active = true, inMini = false, force = true)
                 if (!bgServiceRunning) startOrUpdateBgService()
                 playerWebView.postDelayed({ if (!isFinishing && !isDestroyed && isInPip()) keepPlayingOnceIfNeeded() }, 400)
@@ -2745,6 +2758,8 @@ class MainActivity : AppCompatActivity() {
             playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiInPip=$pipEnabled;", null)
             if (!bgServiceRunning) startOrUpdateBgService()
             if (pipEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
+                dismissSettingsSheet()
+                hideSearchBar()
                 val entered = runCatching { enterPictureInPictureMode(makePipParams()) }.getOrDefault(false)
                 if (!entered) {
                     playerWebView.evaluateJavascript("window.__mochiInPip=false;", null)
@@ -2781,6 +2796,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        dismissSettingsSheet()
         cancelNavFallback()
         hidePlayerLoadingMaskImmediate()
         runCatching { unregisterReceiver(mediaControlReceiver) }
