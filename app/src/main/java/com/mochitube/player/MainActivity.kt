@@ -601,10 +601,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyVideoZoom(scale: Float) {
         val js = if (scale in 0.99f..1.01f) {
-            "(function(){var v=document.querySelector('video');if(v){v.style.removeProperty('transform');v.style.removeProperty('transform-origin');}})();"
+            "(function(){var v=document.querySelector('#movie_player video')||document.querySelector('video');if(v){v.style.removeProperty('transform');v.style.removeProperty('transform-origin');}})();"
         } else {
             val s = String.format(Locale.US, "%.3f", scale)
-            "(function(){var v=document.querySelector('video');if(v){var c=v.closest('.html5-video-container');if(c)c.style.overflow='hidden';v.style.setProperty('transform-origin','center center','important');v.style.setProperty('transform','scale($s)','important');}})();"
+            "(function(){var v=document.querySelector('#movie_player video')||document.querySelector('video');if(v){var c=v.closest('.html5-video-container');if(c)c.style.removeProperty('overflow');v.style.setProperty('transform-origin','center center','important');v.style.setProperty('transform','scale($s)','important');}})();"
         }
         playerWebView.evaluateJavascript(js, null)
     }
