@@ -9,9 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
-import android.media.MediaMetadata
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -35,7 +32,6 @@ class BackgroundPlayService : Service() {
         private const val WAKELOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
     }
 
-    private var mediaSession: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var currentTitle: String = "MochiTube"
     private var isPlaying: Boolean = true
@@ -43,39 +39,6 @@ class BackgroundPlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
-
-        mediaSession = MediaSession(this, "MochiTubeSession").apply {
-            setCallback(object : MediaSession.Callback() {
-                override fun onPlay() {
-                    isPlaying = true
-                    acquireWakeLock()
-                    dispatchToPlayer(ACTION_PLAY)
-                    refreshNotification()
-                }
-
-                override fun onPause() {
-                    isPlaying = false
-                    releaseWakeLock()
-                    dispatchToPlayer(ACTION_PAUSE)
-                    refreshNotification()
-                }
-
-                override fun onSkipToNext() {
-                    isPlaying = true
-                    acquireWakeLock()
-                    dispatchToPlayer(ACTION_NEXT)
-                    refreshNotification()
-                }
-
-                override fun onSkipToPrevious() {
-                    isPlaying = true
-                    acquireWakeLock()
-                    dispatchToPlayer(ACTION_PREV)
-                    refreshNotification()
-                }
-            })
-            isActive = true
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -118,15 +81,10 @@ class BackgroundPlayService : Service() {
                 if (intent?.hasExtra(EXTRA_IS_PLAYING) == true) {
                     isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
                 }
-                if (isPlaying) {
-                    acquireWakeLock()
-                } else {
-                    releaseWakeLock()
-                }
+                if (isPlaying) acquireWakeLock() else releaseWakeLock()
             }
         }
 
-        syncSessionState()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -163,38 +121,6 @@ class BackgroundPlayService : Service() {
 
     private fun dispatchToPlayer(action: String) {
         sendBroadcast(Intent(action).setPackage(packageName))
-    }
-
-    private fun refreshNotification() {
-        syncSessionState()
-        val manager = getSystemService(NotificationManager::class.java)
-        manager?.notify(NOTIF_ID, buildNotification())
-    }
-
-    private fun syncSessionState() {
-        val session = mediaSession ?: return
-        val allowedActions = PlaybackState.ACTION_PLAY or
-            PlaybackState.ACTION_PAUSE or
-            PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_SKIP_TO_NEXT or
-            PlaybackState.ACTION_SKIP_TO_PREVIOUS
-
-        val playbackState = PlaybackState.Builder()
-            .setActions(allowedActions)
-            .setState(
-                if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-                if (isPlaying) 1.0f else 0.0f
-            )
-            .build()
-
-        val metadata = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "MochiTube")
-            .build()
-
-        session.setPlaybackState(playbackState)
-        session.setMetadata(metadata)
     }
 
     private fun actionIntent(action: String, code: Int): PendingIntent {
@@ -249,10 +175,6 @@ class BackgroundPlayService : Service() {
             Notification.Builder(this)
         }
 
-        val style = Notification.MediaStyle()
-            .setShowActionsInCompactView(0, 1, 2)
-        mediaSession?.sessionToken?.let { style.setMediaSession(it) }
-
         return builder
             .setSmallIcon(R.drawable.ic_notif_play)
             .setContentTitle(currentTitle)
@@ -264,7 +186,6 @@ class BackgroundPlayService : Service() {
             .addAction(prevAction)
             .addAction(toggleAction)
             .addAction(nextAction)
-            .setStyle(style)
             .build()
     }
 
@@ -285,9 +206,6 @@ class BackgroundPlayService : Service() {
 
     override fun onDestroy() {
         releaseWakeLock()
-        mediaSession?.isActive = false
-        mediaSession?.release()
-        mediaSession = null
         super.onDestroy()
     }
 
