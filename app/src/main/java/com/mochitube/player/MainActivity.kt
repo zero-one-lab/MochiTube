@@ -65,6 +65,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -199,6 +200,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         askNotificationPermission()
 
         val filter = IntentFilter().apply {
@@ -297,7 +299,25 @@ class MainActivity : AppCompatActivity() {
         rootFrame.addView(playerLoadingOverlay)
         setContentView(rootFrame)
 
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { v, insets ->
+            if (fullScreenView != null || isInPip()) {
+                v.setPadding(0, 0, 0, 0)
+            } else {
+                val sys = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime()
+                )
+                val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                val padLeft = if (isPortrait) 0 else sys.left
+                val padRight = if (isPortrait) 0 else sys.right
+                v.setPadding(padLeft, sys.top, padRight, sys.bottom)
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+
         refreshThemeColors()
+        toggleSystemBars(true)
         refreshShortsTabVisibility()
         selectTab(0)
         setupBackButton()
@@ -330,6 +350,23 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun resetPlayerViewportLayout() {
+        playerWebView.scrollTo(0, 0)
+        playerWebView.evaluateJavascript(
+            "(function(){" +
+                "var d=document.documentElement;" +
+                "d.style.removeProperty('--mochi-zoom');" +
+                "d.style.removeProperty('--mochi-zoom-tr');" +
+                "var st=document.getElementById('mochi-zoom-css');" +
+                "if(st)st.remove();" +
+                "d.scrollLeft=0;if(document.body)document.body.scrollLeft=0;" +
+                "window.scrollTo(0,window.scrollY||0);" +
+                "window.dispatchEvent(new Event('resize'));" +
+                "})();",
+            null
+        )
+    }
+
     private fun restoreUiForCurrentState() {
         if (isInPip()) return
         playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;", null)
@@ -339,6 +376,7 @@ class MainActivity : AppCompatActivity() {
             toggleSystemBars(false)
             return
         }
+        toggleSystemBars(true)
         shellColumn.visibility = View.VISIBLE
         when (playerState) {
             PlayerState.HIDDEN -> {
@@ -691,6 +729,7 @@ class MainActivity : AppCompatActivity() {
                 "d.style.removeProperty('--mochi-zoom-tr');" +
                 "var st=document.getElementById('mochi-zoom-css');" +
                 "if(st)st.remove();" +
+                "d.scrollLeft=0;if(document.body)document.body.scrollLeft=0;" +
                 "})();"
         } else if (scale in 0.995f..1.005f) {
             val tr = if (smooth) "transform 0.16s ease-out" else "none"
@@ -707,7 +746,7 @@ class MainActivity : AppCompatActivity() {
                 "var d=document.documentElement;" +
                 "var st=document.getElementById('mochi-zoom-css');" +
                 "if(!st){st=document.createElement('style');st.id='mochi-zoom-css';(document.head||document.documentElement).appendChild(st);" +
-                "st.textContent='#movie_player video,video.html5-main-video,video{transform:scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
+                "st.textContent='html,body{overflow-x:hidden!important;}#movie_player video,video.html5-main-video,video{transform:scale(var(--mochi-zoom,1))!important;transform-origin:50% 50%!important;transition:var(--mochi-zoom-tr,none)!important;}';}" +
                 "d.style.setProperty('--mochi-zoom-tr','$tr');" +
                 "d.style.setProperty('--mochi-zoom','$s');" +
                 "})();"
@@ -1346,10 +1385,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshThemeColors() {
         val bg = themeBg()
-        if (fullScreenView == null) {
-            window.statusBarColor = bg
-            window.navigationBarColor = bg
-        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
             it.setBackgroundColor(bg)
         }
@@ -1503,8 +1540,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectEarlyShield(view: WebView?) {
         val js = "(function(){" +
-            "var vp=document.querySelector('meta[name=\"viewport\"]');" +
-            "if(vp){var vc=vp.getAttribute('content')||'';if(vc.indexOf('viewport-fit=cover')===-1){vp.setAttribute('content',vc?(vc+', viewport-fit=cover'):'width=device-width, initial-scale=1, viewport-fit=cover');}}" +
             "var us=document.getElementById('mochi-unmute-css');" +
             "if(!us){us=document.createElement('style');us.id='mochi-unmute-css';(document.head||document.documentElement).appendChild(us);}" +
             "us.textContent='.ytp-unmute,.ytp-unmute-inner,.ytp-unmute-text,.ytp-unmute-icon,ytm-unmute-button,.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;width:0!important;height:0!important;}';" +
@@ -1607,6 +1642,9 @@ class MainActivity : AppCompatActivity() {
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.loadWithOverviewMode = true
         s.useWideViewPort = true
+        s.setSupportZoom(false)
+        s.builtInZoomControls = false
+        s.displayZoomControls = false
         s.userAgentString = s.userAgentString.replace("; wv", "")
     }
 
@@ -1779,12 +1817,18 @@ class MainActivity : AppCompatActivity() {
         fullScreenCallback?.onCustomViewHidden()
         fullScreenCallback = null
         requestedOrientation = savedOrientation
-        toggleSystemBars(true)
         restoreUiForCurrentState()
+        resetPlayerViewportLayout()
+        playerWebView.postDelayed({
+            if (!isFinishing && !isDestroyed && fullScreenView == null) {
+                ViewCompat.requestApplyInsets(rootFrame)
+                resetPlayerViewportLayout()
+            }
+        }, 280)
     }
 
     private fun toggleSystemBars(show: Boolean) {
-        WindowCompat.setDecorFitsSystemWindows(window, show)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = when {
@@ -1794,37 +1838,53 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         if (show) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            val bg = themeBg()
-            window.statusBarColor = bg
-            window.navigationBarColor = bg
         } else {
             window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
         }
         val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.isAppearanceLightStatusBars = false
+        c.isAppearanceLightNavigationBars = false
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (show) {
             c.show(WindowInsetsCompat.Type.systemBars())
         } else {
             c.hide(WindowInsetsCompat.Type.systemBars())
         }
-        window.decorView.requestApplyInsets()
+        if (!show || isInPip()) {
+            rootFrame.setPadding(0, 0, 0, 0)
+        }
+        ViewCompat.requestApplyInsets(rootFrame)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (fullScreenView != null && !isInPip()) {
-            toggleSystemBars(false)
+        if (!isInPip()) {
+            if (fullScreenView != null) {
+                toggleSystemBars(false)
+            } else {
+                toggleSystemBars(true)
+                playerWebView.postDelayed({
+                    if (!isFinishing && !isDestroyed && fullScreenView == null) {
+                        ViewCompat.requestApplyInsets(rootFrame)
+                        resetPlayerViewportLayout()
+                    }
+                }, 180)
+            }
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && fullScreenView != null && !isInPip()) {
-            toggleSystemBars(false)
+        if (hasFocus && !isInPip()) {
+            if (fullScreenView != null) {
+                toggleSystemBars(false)
+            } else {
+                ViewCompat.requestApplyInsets(rootFrame)
+            }
         }
     }
 
@@ -1850,6 +1910,7 @@ class MainActivity : AppCompatActivity() {
         if (inPip) {
             hidePlayerLoadingMaskImmediate()
             fullScreenHost?.resetZoom()
+            rootFrame.setPadding(0, 0, 0, 0)
             miniBar.visibility = View.GONE
             shellColumn.visibility = View.GONE
             if (hasActiveVideo()) {
