@@ -63,7 +63,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val CODE_NOTIF = 100
         private const val CODE_MIC = 101
-        private const val PIP_PLAY_PAUSE_ACTION = "com.mochitube.player.PIP_PLAY_PAUSE"
     }
 
     private lateinit var rootFrame: FrameLayout
@@ -87,10 +86,13 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<TabItem>()
     private var activeUrl = "https://m.youtube.com/"
     private var lastBrowseUrl = "https://m.youtube.com/"
+    private var currentTitle = "MochiTube"
+    private var isMediaPlaying = false
+    private var bgServiceRunning = false
+
     private var fullScreenView: View? = null
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
     private var waitingMicRequest: PermissionRequest? = null
-    private var pipPaused = false
 
     private var touchStartX = 0f
     private var touchStartY = 0f
@@ -110,16 +112,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val pipControlReceiver = object : BroadcastReceiver() {
+    private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
-            if (intent?.action != PIP_PLAY_PAUSE_ACTION) return
-            pipPaused = !pipPaused
-            playerWebView.evaluateJavascript(
-                "(function(){window.__mochiPipManualPause=$pipPaused;var v=document.querySelector('video');if(v){$pipPaused?v.pause():v.play().catch(function(){});}})();",
-                null
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching { setPictureInPictureParams(makePipParams()) }
+            when (intent?.action) {
+                BackgroundPlayService.ACTION_PLAY -> playCurrentVideo()
+                BackgroundPlayService.ACTION_PAUSE -> pauseCurrentVideo()
+                BackgroundPlayService.ACTION_PLAY_PAUSE -> {
+                    if (isMediaPlaying) pauseCurrentVideo() else playCurrentVideo()
+                }
+                BackgroundPlayService.ACTION_NEXT -> skipToNextVideo()
+                BackgroundPlayService.ACTION_PREV -> skipToPrevVideo()
             }
         }
     }
@@ -146,10 +148,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         askNotificationPermission()
 
+        val mediaFilter = IntentFilter().apply {
+            addAction(BackgroundPlayService.ACTION_PLAY)
+            addAction(BackgroundPlayService.ACTION_PAUSE)
+            addAction(BackgroundPlayService.ACTION_PLAY_PAUSE)
+            addAction(BackgroundPlayService.ACTION_NEXT)
+            addAction(BackgroundPlayService.ACTION_PREV)
+        }
         ContextCompat.registerReceiver(
             this,
-            pipControlReceiver,
-            IntentFilter(PIP_PLAY_PAUSE_ACTION),
+            mediaControlReceiver,
+            mediaFilter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -183,10 +192,9 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             configureWebSettings(settings)
-            val cookieManager = CookieManager.getInstance()
-cookieManager.setAcceptCookie(true)
-cookieManager.setAcceptThirdPartyCookies(this, true)
-
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(Bridge(), "MochiBridge")
             webViewClient = buildWebClient()
             webChromeClient = buildChromeClient()
@@ -224,6 +232,125 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
             UpdateChecker.checkForUpdate(this, manual = false)
         } else {
             playerWebView.restoreState(savedInstanceState)
+        }
+    }
+
+    private fun playCurrentVideo() {
+        isMediaPlaying = true
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
+        playerWebView.evaluateJavascript(
+            "(function(){window.__mochiManualPause=false;window.__mochiKeepPlaying=true;var v=document.querySelector('video');if(v){v.play().catch(function(){});}})();",
+            null
+        )
+        refreshPipAndNotification()
+    }
+
+    private fun pauseCurrentVideo() {
+        isMediaPlaying = false
+        playerWebView.evaluateJavascript(
+            "(function(){window.__mochiManualPause=true;window.__mochiKeepPlaying=false;var v=document.querySelector('video');if(v){v.pause();}})();",
+            null
+        )
+        refreshPipAndNotification()
+    }
+
+    private fun skipToNextVideo() {
+        isMediaPlaying = true
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
+        val js = """
+            (function(){
+                window.__mochiManualPause=false;
+                window.__mochiKeepPlaying=true;
+                var selectors=[
+                    'button.ytp-next-button',
+                    'a.ytp-next-button',
+                    'button[aria-label*="Next video"]',
+                    'button[aria-label*="Video tiếp theo"]',
+                    'button[aria-label*="Tiếp theo"]',
+                    'button[aria-label*="Next"]',
+                    '.icon-button[aria-label*="Next"]',
+                    '.icon-button[aria-label*="Tiếp"]'
+                ];
+                for(var i=0;i<selectors.length;i++){
+                    var btn=document.querySelector(selectors[i]);
+                    if(btn && !btn.disabled && btn.getAttribute('aria-disabled')!=='true'){
+                        btn.click();
+                        return;
+                    }
+                }
+                var links=document.querySelectorAll('ytm-compact-video-renderer a[href*="/watch"],ytm-video-with-context-renderer a[href*="/watch"],a[href*="/watch?v="]');
+                for(var j=0;j<links.length;j++){
+                    var href=links[j].href;
+                    if(href && href!==location.href && href.indexOf('v=')!==-1){
+                        links[j].click();
+                        return;
+                    }
+                }
+            })();
+        """.trimIndent()
+        playerWebView.evaluateJavascript(js, null)
+        refreshPipAndNotification()
+    }
+
+    private fun skipToPrevVideo() {
+        isMediaPlaying = true
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
+        val js = """
+            (function(){
+                window.__mochiManualPause=false;
+                window.__mochiKeepPlaying=true;
+                var v=document.querySelector('video');
+                if(v && v.currentTime>3){
+                    v.currentTime=0;
+                    v.play().catch(function(){});
+                    return;
+                }
+                var selectors=[
+                    'button.ytp-prev-button',
+                    'a.ytp-prev-button',
+                    'button[aria-label*="Previous"]',
+                    'button[aria-label*="Trước"]'
+                ];
+                for(var i=0;i<selectors.length;i++){
+                    var btn=document.querySelector(selectors[i]);
+                    if(btn && !btn.disabled && btn.getAttribute('aria-disabled')!=='true'){
+                        btn.click();
+                        return;
+                    }
+                }
+                if(history.length>1){history.back();}
+            })();
+        """.trimIndent()
+        playerWebView.evaluateJavascript(js, null)
+        refreshPipAndNotification()
+    }
+
+    private fun keepPlayingDuringTransition() {
+        if (!isMediaPage()) return
+        playerWebView.onResume()
+        playerWebView.resumeTimers()
+        val js = """
+            (function(){
+                if(window.__mochiManualPause)return;
+                window.__mochiKeepPlaying=true;
+                var v=document.querySelector('video');
+                if(v && v.paused && !v.ended){
+                    v.play().catch(function(){});
+                }
+            })();
+        """.trimIndent()
+        playerWebView.evaluateJavascript(js, null)
+    }
+
+    private fun refreshPipAndNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { setPictureInPictureParams(makePipParams()) }
+        }
+        if (bgServiceRunning || isInPip()) {
+            startOrUpdateBgService()
         }
     }
 
@@ -271,7 +398,7 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
         val list = playerWebView.copyBackForwardList()
         var targetOffset = 0
         for (i in list.currentIndex - 1 downTo 0) {
-            val itemUrl = list.getItemAtIndex(i).url ?: continue
+            val itemUrl = list.getItemAtIndex(i)?.url ?: continue
             if (!itemUrl.contains("/watch") && !itemUrl.contains("/shorts")) {
                 targetOffset = i - list.currentIndex
                 break
@@ -628,14 +755,16 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
                     v.style.setProperty('height','100vh','important');
                     v.style.setProperty('top','0px','important');
                     v.style.setProperty('left','0px','important');
-                    if(v.paused && !window.__mochiPipManualPause){v.play().catch(function(){});}
+                    if(!window.__mochiManualPause && v.paused && !v.ended){
+                        v.play().catch(function(){});
+                    }
                 }
             })();
             """.trimIndent()
         } else {
             """
             (function(){
-                window.__mochiPipManualPause=false;
+                window.__mochiKeepPlaying=false;
                 var s=document.getElementById('mochi-pip-css');
                 if(s)s.remove();
                 var v=document.querySelector('video');
@@ -648,18 +777,45 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun makePipParams(): PictureInPictureParams {
-        val pi = PendingIntent.getBroadcast(
+    private fun pipBroadcast(action: String, code: Int): PendingIntent {
+        return PendingIntent.getBroadcast(
             this,
-            200,
-            Intent(PIP_PLAY_PAUSE_ACTION).setPackage(packageName),
+            code,
+            Intent(action).setPackage(packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val icon = if (pipPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
-        val title = if (pipPaused) "Phát" else "Tạm dừng"
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun makePipParams(): PictureInPictureParams {
+        val prevAction = RemoteAction(
+            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            "Trước",
+            "Video trước",
+            pipBroadcast(BackgroundPlayService.ACTION_PREV, 201)
+        )
+        val playPauseIcon = if (isMediaPlaying) {
+            android.R.drawable.ic_media_pause
+        } else {
+            android.R.drawable.ic_media_play
+        }
+        val playPauseLabel = if (isMediaPlaying) "Tạm dừng" else "Phát"
+        val playPauseAction = RemoteAction(
+            Icon.createWithResource(this, playPauseIcon),
+            playPauseLabel,
+            playPauseLabel,
+            pipBroadcast(BackgroundPlayService.ACTION_PLAY_PAUSE, 202)
+        )
+        val nextAction = RemoteAction(
+            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            "Tiếp",
+            "Video tiếp theo",
+            pipBroadcast(BackgroundPlayService.ACTION_NEXT, 203)
+        )
+
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
-            .setActions(listOf(RemoteAction(Icon.createWithResource(this, icon), title, title, pi)))
+            .setActions(listOf(prevAction, playPauseAction, nextAction))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(isMediaPage())
         }
@@ -670,6 +826,20 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
         @JavascriptInterface
         fun onUrlChanged(url: String) {
             if (url.startsWith("http")) runOnUiThread { syncChrome(url) }
+        }
+
+        @JavascriptInterface
+        fun onMediaStateChanged(title: String, playing: Boolean) {
+            runOnUiThread {
+                val cleaned = title.replace(" - YouTube", "").trim()
+                if (cleaned.isNotEmpty()) {
+                    currentTitle = cleaned
+                }
+                isMediaPlaying = playing
+                if (isInPip() || bgServiceRunning) {
+                    refreshPipAndNotification()
+                }
+            }
         }
     }
 
@@ -685,8 +855,57 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
             ),
             null
         )
-        val shortsPatch = """
+
+        val enhanceJs = """
             (function(){
+                if(!window.__mochiVisPatched){
+                    window.__mochiVisPatched=true;
+                    try{
+                        Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});
+                        Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});
+                        Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});
+                        Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});
+                    }catch(e){}
+                    ['visibilitychange','webkitvisibilitychange','pagehide'].forEach(function(evt){
+                        window.addEventListener(evt,function(e){e.stopImmediatePropagation();},true);
+                        document.addEventListener(evt,function(e){e.stopImmediatePropagation();},true);
+                    });
+                }
+
+                if(!window.__mochiMediaHooked){
+                    window.__mochiMediaHooked=true;
+                    var report=function(){
+                        var v=document.querySelector('video');
+                        if(!v)return;
+                        if(!v.__mochiBound){
+                            v.__mochiBound=true;
+                            v.addEventListener('play',function(){
+                                window.__mochiManualPause=false;
+                                if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);
+                            });
+                            v.addEventListener('playing',function(){
+                                if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);
+                            });
+                            v.addEventListener('pause',function(){
+                                if(window.__mochiKeepPlaying && !window.__mochiManualPause && !v.ended){
+                                    setTimeout(function(){
+                                        if(window.__mochiKeepPlaying && !window.__mochiManualPause && v.paused && !v.ended){
+                                            v.play().catch(function(){});
+                                        }
+                                    },120);
+                                    return;
+                                }
+                                if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',false);
+                            });
+                        }
+                        if(window.MochiBridge){
+                            window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',!v.paused);
+                        }
+                    };
+                    setInterval(report,1500);
+                    report();
+                }
+
                 window.__mochiHideShorts=$hideShorts;
                 var st=document.getElementById('mochi-shorts-v2');
                 if($hideShorts){
@@ -707,7 +926,7 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
                 }
             })();
         """.trimIndent()
-        view?.evaluateJavascript(shortsPatch, null)
+        view?.evaluateJavascript(enhanceJs, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -833,12 +1052,19 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
     override fun onPictureInPictureModeChanged(inPip: Boolean, cfg: Configuration) {
         super.onPictureInPictureModeChanged(inPip, cfg)
         if (inPip) {
-            pipPaused = false
             setBarsVisible(top = false, bottom = false)
-            playerWebView.onResume()
-            playerWebView.resumeTimers()
+            startOrUpdateBgService()
             setPipVideoOnly(true)
-            playerWebView.postDelayed({ if (isInPip()) setPipVideoOnly(true) }, 250)
+            keepPlayingDuringTransition()
+            playerWebView.postDelayed({
+                if (isInPip()) {
+                    setPipVideoOnly(true)
+                    keepPlayingDuringTransition()
+                }
+            }, 220)
+            playerWebView.postDelayed({
+                if (isInPip()) keepPlayingDuringTransition()
+            }, 650)
         } else {
             setPipVideoOnly(false)
             syncChrome(playerWebView.url ?: activeUrl)
@@ -848,7 +1074,8 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (isMediaPage()) {
-            startBgService()
+            startOrUpdateBgService()
+            keepPlayingDuringTransition()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
                 setBarsVisible(top = false, bottom = false)
                 setPipVideoOnly(true)
@@ -861,13 +1088,20 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
     override fun onResume() {
         super.onResume()
         playerWebView.onResume()
-        stopBgService()
+        playerWebView.resumeTimers()
+        if (!isInPip()) {
+            stopBgService()
+            playerWebView.evaluateJavascript("window.__mochiKeepPlaying=false;", null)
+        }
         UpdateChecker.resumePendingInstallIfAllowed(this)
     }
 
     override fun onPause() {
         super.onPause()
-        if (isMediaPage() && !isFinishing) startBgService()
+        if (isMediaPage() && !isFinishing) {
+            startOrUpdateBgService()
+            keepPlayingDuringTransition()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -876,20 +1110,27 @@ cookieManager.setAcceptThirdPartyCookies(this, true)
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(pipControlReceiver) }
+        runCatching { unregisterReceiver(mediaControlReceiver) }
         stopBgService()
         rootFrame.removeAllViews()
         playerWebView.destroy()
         super.onDestroy()
     }
 
-    private fun startBgService() {
+    private fun startOrUpdateBgService() {
+        bgServiceRunning = true
+        val intent = Intent(this, BackgroundPlayService::class.java).apply {
+            action = BackgroundPlayService.ACTION_UPDATE
+            putExtra(BackgroundPlayService.EXTRA_TITLE, currentTitle)
+            putExtra(BackgroundPlayService.EXTRA_IS_PLAYING, isMediaPlaying)
+        }
         runCatching {
-            ContextCompat.startForegroundService(this, Intent(this, BackgroundPlayService::class.java))
+            ContextCompat.startForegroundService(this, intent)
         }
     }
 
     private fun stopBgService() {
+        bgServiceRunning = false
         stopService(Intent(this, BackgroundPlayService::class.java))
     }
 
