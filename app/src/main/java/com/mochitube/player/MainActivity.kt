@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTitle = "MochiTube"
     private var isMediaPlaying = false
     private var bgServiceRunning = false
+    private var pipLayoutApplied = false
 
     private var fullScreenView: View? = null
     private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -192,6 +193,9 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             configureWebSettings(settings)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(this, true)
@@ -330,8 +334,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun keepPlayingDuringTransition() {
         if (!isMediaPage()) return
-        playerWebView.onResume()
-        playerWebView.resumeTimers()
         val js = """
             (function(){
                 if(window.__mochiManualPause)return;
@@ -740,6 +742,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setPipVideoOnly(active: Boolean) {
+        if (active == pipLayoutApplied) return
+        pipLayoutApplied = active
         pullRefresh.isEnabled = !active
         if (active) playerWebView.scrollTo(0, 0)
         val js = if (active) {
@@ -832,11 +836,13 @@ class MainActivity : AppCompatActivity() {
         fun onMediaStateChanged(title: String, playing: Boolean) {
             runOnUiThread {
                 val cleaned = title.replace(" - YouTube", "").trim()
-                if (cleaned.isNotEmpty()) {
+                val titleChanged = cleaned.isNotEmpty() && cleaned != currentTitle
+                val stateChanged = playing != isMediaPlaying
+                if (titleChanged) {
                     currentTitle = cleaned
                 }
                 isMediaPlaying = playing
-                if (isInPip() || bgServiceRunning) {
+                if ((titleChanged || stateChanged) && (isInPip() || bgServiceRunning)) {
                     refreshPipAndNotification()
                 }
             }
@@ -874,17 +880,24 @@ class MainActivity : AppCompatActivity() {
 
                 if(!window.__mochiMediaHooked){
                     window.__mochiMediaHooked=true;
-                    var report=function(){
+                    var pushState=function(playing){
+                        var t=document.title||'MochiTube';
+                        if(window.__mochiLastT===t && window.__mochiLastP===playing)return;
+                        window.__mochiLastT=t;
+                        window.__mochiLastP=playing;
+                        if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,playing);
+                    };
+                    var bindVideo=function(){
                         var v=document.querySelector('video');
                         if(!v)return;
                         if(!v.__mochiBound){
                             v.__mochiBound=true;
                             v.addEventListener('play',function(){
                                 window.__mochiManualPause=false;
-                                if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);
+                                pushState(true);
                             });
                             v.addEventListener('playing',function(){
-                                if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);
+                                pushState(true);
                             });
                             v.addEventListener('pause',function(){
                                 if(window.__mochiKeepPlaying && !window.__mochiManualPause && !v.ended){
@@ -895,15 +908,13 @@ class MainActivity : AppCompatActivity() {
                                     },120);
                                     return;
                                 }
-                                if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',false);
+                                pushState(false);
                             });
                         }
-                        if(window.MochiBridge){
-                            window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',!v.paused);
-                        }
+                        pushState(!v.paused);
                     };
-                    setInterval(report,1500);
-                    report();
+                    setInterval(bindVideo,2000);
+                    bindVideo();
                 }
 
                 window.__mochiHideShorts=$hideShorts;
@@ -1053,18 +1064,11 @@ class MainActivity : AppCompatActivity() {
         super.onPictureInPictureModeChanged(inPip, cfg)
         if (inPip) {
             setBarsVisible(top = false, bottom = false)
-            startOrUpdateBgService()
+            if (!bgServiceRunning) startOrUpdateBgService()
             setPipVideoOnly(true)
-            keepPlayingDuringTransition()
-            playerWebView.postDelayed({
-                if (isInPip()) {
-                    setPipVideoOnly(true)
-                    keepPlayingDuringTransition()
-                }
-            }, 220)
             playerWebView.postDelayed({
                 if (isInPip()) keepPlayingDuringTransition()
-            }, 650)
+            }, 250)
         } else {
             setPipVideoOnly(false)
             syncChrome(playerWebView.url ?: activeUrl)
@@ -1074,8 +1078,7 @@ class MainActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (isMediaPage()) {
-            startOrUpdateBgService()
-            keepPlayingDuringTransition()
+            if (!bgServiceRunning) startOrUpdateBgService()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPip()) {
                 setBarsVisible(top = false, bottom = false)
                 setPipVideoOnly(true)
@@ -1098,9 +1101,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (isMediaPage() && !isFinishing) {
+        if (isMediaPage() && !isFinishing && !bgServiceRunning) {
             startOrUpdateBgService()
-            keepPlayingDuringTransition()
         }
     }
 
