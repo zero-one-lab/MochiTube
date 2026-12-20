@@ -1262,8 +1262,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshThemeColors() {
         val bg = themeBg()
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        if (fullScreenView == null) {
+            window.statusBarColor = bg
+            window.navigationBarColor = bg
+        }
         listOf(rootFrame, shellColumn, headerFrame, bottomBar, browseWebView, playerWebView, playerLoadingOverlay).forEach {
             it.setBackgroundColor(bg)
         }
@@ -1414,6 +1416,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectEarlyShield(view: WebView?) {
         val js = "(function(){" +
+            "var vp=document.querySelector('meta[name=\"viewport\"]');" +
+            "if(vp){var vc=vp.getAttribute('content')||'';if(vc.indexOf('viewport-fit=cover')===-1){vp.setAttribute('content',vc?(vc+', viewport-fit=cover'):'width=device-width, initial-scale=1, viewport-fit=cover');}}" +
             "var us=document.getElementById('mochi-unmute-css');" +
             "if(!us){us=document.createElement('style');us.id='mochi-unmute-css';(document.head||document.documentElement).appendChild(us);}" +
             "us.textContent='.ytp-unmute,.ytp-unmute-inner,.ytp-unmute-text,.ytp-unmute-icon,ytm-unmute-button,.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;width:0!important;height:0!important;}';" +
@@ -1636,6 +1640,9 @@ class MainActivity : AppCompatActivity() {
             fullScreenHost = host
             rootFrame.addView(host, fullLp())
             toggleSystemBars(false)
+            host.postDelayed({
+                if (!isFinishing && !isDestroyed && fullScreenView != null) toggleSystemBars(false)
+            }, 220)
         }
 
         override fun onHideCustomView() = leaveFullscreen()
@@ -1684,18 +1691,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleSystemBars(show: Boolean) {
+        WindowCompat.setDecorFitsSystemWindows(window, show)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = if (show) {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                } else {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                layoutInDisplayCutoutMode = when {
+                    show -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    else -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
         }
+        if (show) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            val bg = themeBg()
+            window.statusBarColor = bg
+            window.navigationBarColor = bg
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+        }
         val c = WindowCompat.getInsetsController(window, window.decorView)
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (show) c.show(WindowInsetsCompat.Type.systemBars()) else c.hide(WindowInsetsCompat.Type.systemBars())
+        if (show) {
+            c.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        window.decorView.requestApplyInsets()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (fullScreenView != null && !isInPip()) {
+            toggleSystemBars(false)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && fullScreenView != null && !isInPip()) {
+            toggleSystemBars(false)
+        }
     }
 
     private fun setupBackButton() {
@@ -1784,7 +1821,11 @@ class MainActivity : AppCompatActivity() {
         if (!isInPip()) {
             stopBgService()
             playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;", null)
-            if (playerState == PlayerState.EXPANDED) syncPlayerUiAfterPip()
+            if (fullScreenView != null) {
+                toggleSystemBars(false)
+            } else if (playerState == PlayerState.EXPANDED) {
+                syncPlayerUiAfterPip()
+            }
         }
         UpdateChecker.resumePendingInstallIfAllowed(this)
     }
