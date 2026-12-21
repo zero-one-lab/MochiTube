@@ -231,8 +231,7 @@ object AdBlockScripts {
             """
             ytm-reel-shelf-renderer,
             ytm-shorts-lockup-view-model,
-            ytm-shorts-lockup-view-model-v2,
-            grid-shelf-view-model {
+            ytm-shorts-lockup-view-model-v2 {
                 display: none !important;
             }
             """.trimIndent()
@@ -263,10 +262,7 @@ object AdBlockScripts {
             .ad-container,
             .ytp-ad-module,
             .ytp-ad-overlay-slot,
-            ytm-mealbar-promo-renderer,
-            ytm-rich-item-renderer:has(ad-slot-renderer, ytm-ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, ytm-display-ad-renderer, ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]),
-            ytm-video-with-context-renderer:has(ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]),
-            ytm-compact-video-renderer:has(ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]) {
+            ytm-mealbar-promo-renderer {
                 display: none !important;
             }
             """.trimIndent()
@@ -401,6 +397,8 @@ object AdBlockScripts {
                         background: transparent !important;
                     }
                     .chip-bar-spacer,
+                    .chip-bar-placeholder,
+                    .feed-filter-chip-bar-placeholder,
                     ytm-feed-filter-chip-bar-renderer + ytm-rich-grid-renderer,
                     ytm-feed-filter-chip-bar-renderer + ytm-section-list-renderer {
                         margin-top: 0 !important;
@@ -515,7 +513,7 @@ object AdBlockScripts {
                         width: auto !important;
                         min-width: auto !important;
                         max-width: none !important;
-                        height: 34px !important;
+                        height: 36px !important;
                         gap: 5px !important;
                         margin: 0 !important;
                         background-color: $subtleLayerHex !important;
@@ -525,18 +523,9 @@ object AdBlockScripts {
                         position: relative !important;
                         box-sizing: border-box !important;
                     }
-                    .mochi-vote-btn > *,
-                    .mochi-other-btn > * {
-                        display: inline-flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        line-height: 1 !important;
-                    }
                     .mochi-like-half {
-                        border-radius: 17px 0 0 17px !important;
-                        padding: 0 9px 0 10px !important;
+                        border-radius: 18px 0 0 18px !important;
+                        padding: 0 10px 0 11px !important;
                     }
                     .mochi-like-half::after {
                         content: "" !important;
@@ -548,18 +537,12 @@ object AdBlockScripts {
                         background-color: $outlineHex !important;
                     }
                     .mochi-dislike-half {
-                        border-radius: 0 17px 17px 0 !important;
-                        padding: 0 10px 0 9px !important;
-                    }
-                    .mochi-vote-btn svg,
-                    .mochi-other-btn svg {
-                        width: 18px !important;
-                        height: 18px !important;
-                        flex-shrink: 0 !important;
+                        border-radius: 0 18px 18px 0 !important;
+                        padding: 0 11px 0 9px !important;
                     }
                     .mochi-vote-count,
                     .mochi-dislike-count {
-                        font-size: 12px !important;
+                        font-size: 12.5px !important;
                         font-weight: 600 !important;
                         letter-spacing: -0.01em !important;
                         line-height: 1 !important;
@@ -581,10 +564,10 @@ object AdBlockScripts {
                         display: inline-flex !important;
                         align-items: center !important;
                         justify-content: center !important;
-                        height: 34px !important;
-                        min-width: 36px !important;
+                        height: 36px !important;
+                        min-width: 38px !important;
                         padding: 0 9px !important;
-                        border-radius: 17px !important;
+                        border-radius: 18px !important;
                         background-color: $subtleLayerHex !important;
                         border: none !important;
                         margin: 0 !important;
@@ -682,12 +665,13 @@ object AdBlockScripts {
                 var prevMuted = null;
                 var adLabelRe = /^(được tài trợ|quảng cáo|sponsored|스폰서|광고)(\s*[·•\-:]|\s*${'$'})/i;
                 var hideFeedAds = function() {
-                    var adNodes = document.querySelectorAll('ytm-ad-slot-renderer, ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-promoted-sparkles-web-renderer, ytm-display-ad-renderer, ad-badge-view-model, a[href*="/pagead/"], a[href*="googleadservices.com"], a[href*="doubleclick.net"]');
+                    var adNodes = document.querySelectorAll('ytm-ad-slot-renderer:not([data-mochi-ad]), ad-slot-renderer:not([data-mochi-ad]), ytm-in-feed-ad-layout-renderer:not([data-mochi-ad]), ytm-promoted-sparkles-web-renderer:not([data-mochi-ad]), ytm-display-ad-renderer:not([data-mochi-ad]), ad-badge-view-model:not([data-mochi-ad]), a[href*="/pagead/"]:not([data-mochi-ad]), a[href*="googleadservices.com"]:not([data-mochi-ad]), a[href*="doubleclick.net"]:not([data-mochi-ad])');
                     for (var i = 0; i < adNodes.length; i++) {
+                        adNodes[i].setAttribute('data-mochi-ad', '1');
                         var wrap = adNodes[i].closest('ytm-rich-item-renderer, ytm-ad-slot-renderer, ad-slot-renderer, ytm-in-feed-ad-layout-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer') || adNodes[i];
                         if (wrap && wrap.style.display !== 'none') wrap.style.display = 'none';
                     }
-                    var badges = document.querySelectorAll('.yt-badge-shape__text:not([data-mochi-adchk]), .badge-style-type-ad:not([data-mochi-adchk]), ytm-badge-and-byline-renderer span:not([data-mochi-adchk]), .ad-simple-attributed-string:not([data-mochi-adchk]), [class*="ad-badge"]:not([data-mochi-adchk]), [class*="sponsored"]:not([data-mochi-adchk])');
+                    var badges = document.querySelectorAll('.yt-badge-shape__text:not([data-mochi-adchk]), .badge-style-type-ad:not([data-mochi-adchk]), .ad-simple-attributed-string:not([data-mochi-adchk])');
                     for (var j = 0; j < badges.length; j++) {
                         badges[j].setAttribute('data-mochi-adchk', '1');
                         var txt = (badges[j].textContent || '').trim();
@@ -696,6 +680,65 @@ object AdBlockScripts {
                             if (card && card.style.display !== 'none') card.style.display = 'none';
                         }
                     }
+                };
+                var fixChipGap = function() {
+                    if (location.pathname.indexOf('/watch') === 0) return;
+                    var chipBar = document.querySelector('ytm-feed-filter-chip-bar-renderer');
+                    if (!chipBar) return;
+                    if (!chipBar.__mochiFullBleed) {
+                        chipBar.__mochiFullBleed = true;
+                        var cp = chipBar.parentElement;
+                        for (var k = 0; k < 3 && cp && cp !== document.body; k++) {
+                            if (cp.offsetHeight > 0 && cp.offsetHeight < 96) {
+                                cp.style.setProperty('padding-left', '0', 'important');
+                                cp.style.setProperty('padding-right', '0', 'important');
+                                cp.style.setProperty('margin-left', '0', 'important');
+                                cp.style.setProperty('margin-right', '0', 'important');
+                            }
+                            cp = cp.parentElement;
+                        }
+                    }
+                    if (chipBar.__mochiGapDoneFor === location.href) return;
+                    var browseRoot = chipBar.closest('ytm-browse');
+                    if (!browseRoot) return;
+                    var cards = browseRoot.querySelectorAll('ytm-rich-item-renderer, ytm-video-with-context-renderer');
+                    var firstCard = null;
+                    for (var ci = 0; ci < cards.length; ci++) {
+                        if (cards[ci].offsetHeight > 60) { firstCard = cards[ci]; break; }
+                    }
+                    if (!firstCard || chipBar.offsetHeight <= 20) return;
+                    var gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
+                    if (gap > 16) {
+                        var scan = chipBar;
+                        for (var s = 0; s < 3 && scan && scan !== browseRoot; s++) {
+                            var nxt = scan.nextElementSibling;
+                            if (nxt && !nxt.contains(firstCard) && nxt.offsetHeight >= 20 && nxt.offsetHeight <= 80 && !nxt.querySelector('img,video,a,button') && (nxt.textContent || '').trim() === '') {
+                                nxt.style.setProperty('height', '0px', 'important');
+                                nxt.style.setProperty('min-height', '0px', 'important');
+                                nxt.style.setProperty('padding', '0px', 'important');
+                                nxt.style.setProperty('margin', '0px', 'important');
+                            }
+                            scan = scan.parentElement;
+                        }
+                        gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
+                        if (gap > 16) {
+                            var fc = firstCard;
+                            for (var u = 0; u < 5 && fc && fc !== browseRoot && fc !== document.body; u++) {
+                                if (fc.contains(chipBar)) break;
+                                var fcs = getComputedStyle(fc);
+                                if ((parseFloat(fcs.paddingTop) || 0) >= 20) fc.style.setProperty('padding-top', '4px', 'important');
+                                if ((parseFloat(fcs.marginTop) || 0) >= 20) fc.style.setProperty('margin-top', '0px', 'important');
+                                fc = fc.parentElement;
+                            }
+                        }
+                        gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
+                        if (gap > 18 && gap < 90) {
+                            var cbWrap = chipBar.parentElement && chipBar.parentElement.offsetHeight > chipBar.offsetHeight + 18 && chipBar.parentElement.offsetHeight < 120 && !chipBar.parentElement.contains(firstCard)
+                                ? chipBar.parentElement : chipBar;
+                            cbWrap.style.setProperty('margin-bottom', (-Math.min(gap - 8, 64)) + 'px', 'important');
+                        }
+                    }
+                    chipBar.__mochiGapDoneFor = location.href;
                 };
                 var skipVideoAd = function() {
                     var cfg = window.__mochiCfg;
@@ -732,19 +775,20 @@ object AdBlockScripts {
                     }
                 };
                 try {
-                    var adMoRaf = 0;
+                    var adMoTimer = 0;
                     var adMo = new MutationObserver(function() {
                         if (window.__mochiViewHidden && !window.__mochiInBg && !window.__mochiInPip) return;
-                        if (adMoRaf) return;
-                        adMoRaf = requestAnimationFrame(function() {
-                            adMoRaf = 0;
+                        if (adMoTimer) return;
+                        adMoTimer = setTimeout(function() {
+                            adMoTimer = 0;
                             if (window.__mochiCfg && window.__mochiCfg.adBlock) {
                                 skipVideoAd();
                                 if (!window.__mochiInBg && !window.__mochiInPip) hideFeedAds();
                             }
-                        });
+                            if (!window.__mochiInBg && !window.__mochiInPip) fixChipGap();
+                        }, 120);
                     });
-                    if (document.body) adMo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+                    if (document.body) adMo.observe(document.body, { childList: true, subtree: true });
                 } catch (e) {}
 
                 var lightweightTick = function() {
@@ -757,7 +801,7 @@ object AdBlockScripts {
                         skipVideoAd();
                         if (!window.__mochiInBg && !window.__mochiInPip) hideFeedAds();
                     }
-                    dismissStillWatching();
+                    if (location.pathname.indexOf('/watch') === 0) dismissStillWatching();
 
                     if (window.__mochiInBg || window.__mochiInPip) return;
 
@@ -765,73 +809,15 @@ object AdBlockScripts {
                         var links = document.querySelectorAll('a[href*="/shorts/"]:not([data-mochi-chk])');
                         for (var i = 0; i < links.length; i++) {
                             links[i].setAttribute('data-mochi-chk', '1');
-                            var card = links[i].closest('ytm-reel-shelf-renderer, ytm-rich-section-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer');
+                            var card = links[i].closest('ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytm-video-with-context-renderer, ytm-compact-video-renderer');
                             if (card && card.style.display !== 'none') card.style.display = 'none';
                         }
                     }
-                    var chipBar = document.querySelector('ytm-feed-filter-chip-bar-renderer');
-                    if (chipBar) {
-                        if (!chipBar.__mochiFullBleed) {
-                            chipBar.__mochiFullBleed = true;
-                            var cp = chipBar.parentElement;
-                            for (var k = 0; k < 3 && cp && cp !== document.body; k++) {
-                                if (cp.offsetHeight > 0 && cp.offsetHeight < 96) {
-                                    cp.style.setProperty('padding-left', '0', 'important');
-                                    cp.style.setProperty('padding-right', '0', 'important');
-                                    cp.style.setProperty('margin-left', '0', 'important');
-                                    cp.style.setProperty('margin-right', '0', 'important');
-                                }
-                                cp = cp.parentElement;
-                            }
-                        }
-                        var browseRoot = chipBar.closest('ytm-browse');
-                        var firstCard = null;
-                        if (browseRoot) {
-                            var cards = browseRoot.querySelectorAll('ytm-rich-item-renderer, ytm-video-with-context-renderer');
-                            for (var ci = 0; ci < cards.length; ci++) {
-                                if (cards[ci].offsetHeight > 60) { firstCard = cards[ci]; break; }
-                            }
-                        }
-                        if (firstCard && chipBar.offsetHeight > 20 && firstCard.offsetHeight > 60) {
-                            var gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
-                            if (gap > 16) {
-                                var scan = chipBar;
-                                for (var s = 0; s < 3 && scan && scan !== browseRoot; s++) {
-                                    var nxt = scan.nextElementSibling;
-                                    if (nxt && !nxt.contains(firstCard) && nxt.offsetHeight >= 20 && nxt.offsetHeight <= 80 && !nxt.querySelector('img,video,a,button') && (nxt.textContent || '').trim() === '') {
-                                        nxt.style.setProperty('height', '0px', 'important');
-                                        nxt.style.setProperty('min-height', '0px', 'important');
-                                        nxt.style.setProperty('padding', '0px', 'important');
-                                        nxt.style.setProperty('margin', '0px', 'important');
-                                    }
-                                    scan = scan.parentElement;
-                                }
-                                gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
-                                if (gap > 16) {
-                                    var fc = firstCard;
-                                    for (var u = 0; u < 5 && fc && fc !== browseRoot && fc !== document.body; u++) {
-                                        if (fc.contains(chipBar)) break;
-                                        var fcs = getComputedStyle(fc);
-                                        var pt = parseFloat(fcs.paddingTop) || 0;
-                                        var mt = parseFloat(fcs.marginTop) || 0;
-                                        if (pt >= 20) fc.style.setProperty('padding-top', '4px', 'important');
-                                        if (mt >= 20) fc.style.setProperty('margin-top', '0px', 'important');
-                                        fc = fc.parentElement;
-                                    }
-                                }
-                                gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
-                                if (gap > 18 && gap < 90) {
-                                    var cbWrap = chipBar.parentElement && chipBar.parentElement.offsetHeight > chipBar.offsetHeight + 18 && chipBar.parentElement.offsetHeight < 120 && !chipBar.parentElement.contains(firstCard)
-                                        ? chipBar.parentElement : chipBar;
-                                    cbWrap.style.setProperty('margin-bottom', (-Math.min(gap - 8, 64)) + 'px', 'important');
-                                }
-                            }
-                        }
-                    }
+                    fixChipGap();
                 };
 
                 lightweightTick();
-                setInterval(lightweightTick, 1000);
+                setInterval(lightweightTick, 2200);
             })();
         """.trimIndent()
     }

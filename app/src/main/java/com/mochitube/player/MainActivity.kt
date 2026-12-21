@@ -47,6 +47,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -3452,6 +3453,9 @@ class MainActivity : AppCompatActivity() {
             "return Math.floor(n/1000000)+'Tr';};" +
             "var renderDislike=function(){" +
             "if(!window.__mochiDislikeEnabled)return;" +
+            "var rKey=location.href+'|'+(window.__mochiLikeText||'')+'|'+(window.__mochiDislikeText||'');" +
+            "var existingD=document.querySelector('.mochi-dislike-count');" +
+            "if(window.__mochiLastDislikeKey===rKey&&existingD&&existingD.isConnected)return;" +
             "var isWatchBtn=function(b){return b&&!b.closest('ytm-comment-renderer,ytm-engagement-panel-section-list-renderer,#player-container-id');};" +
             "var dBtn=null;" +
             "var dList=document.querySelectorAll('dislike-button-view-model button,button[aria-label*=\"không thích\" i],button[aria-label*=\"Dislike\" i],button[aria-label*=\"싫어요\" i]');" +
@@ -3530,6 +3534,7 @@ class MainActivity : AppCompatActivity() {
             "}" +
             "break;}" +
             "actChild=row;row=row.parentElement;}}}" +
+            "if(document.querySelector('.mochi-dislike-count')||document.querySelector('.mochi-like-count')){window.__mochiLastDislikeKey=rKey;}" +
             "};" +
             "window.__mochiRenderDislike=renderDislike;" +
             "var applySpeedLoopBoost=function(v){" +
@@ -3599,12 +3604,15 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiReportAspect=reportAspect;" +
             "window.__mochiUnpinChips=unpinChips;" +
             "var syncPanelTop=function(){" +
+            "var panels=document.querySelectorAll('ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,.engagement-panel-container');" +
+            "var hasOpen=false;" +
+            "for(var j=0;j<panels.length;j++){if(panels[j].offsetHeight>=100){hasOpen=true;break;}}" +
+            "if(!hasOpen)return;" +
             "var pc=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
             "if(!pc)return;" +
             "var h=Math.round(pc.getBoundingClientRect().bottom);" +
             "if(h<80)return;" +
             "document.documentElement.style.setProperty('--mochi-player-bottom',h+'px');" +
-            "var panels=document.querySelectorAll('ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,.engagement-panel-container,ytm-watch [class*=\"engagement-panel\"]');" +
             "for(var i=0;i<panels.length;i++){" +
             "var p=panels[i];" +
             "if(p.offsetHeight<100)continue;" +
@@ -3701,18 +3709,20 @@ class MainActivity : AppCompatActivity() {
             "if((ok&&window.__mochiReadySentFor===location.href)||Date.now()>(window.__mochiUnmuteUntil||0)){" +
             "clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}},280);" +
             "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
-            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;window.__mochiSbSpecHref='';window.__mochiSbBest=null;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
+            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;window.__mochiLastDislikeKey='';window.__mochiSbSpecHref='';window.__mochiSbBest=null;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
             "window.addEventListener('resize',function(){if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});" +
+            "var scrubRaf=0;" +
+            "var schedScrub=function(){if(scrubRaf||!window.__mochiTouchActive)return;scrubRaf=requestAnimationFrame(function(){scrubRaf=0;if(window.__mochiUpdateHdScrub)window.__mochiUpdateHdScrub();});};" +
             "document.addEventListener('touchstart',function(){window.__mochiTouchActive=true;},{passive:true,capture:true});" +
             "document.addEventListener('pointerdown',function(){window.__mochiTouchActive=true;},{passive:true,capture:true});" +
-            "document.addEventListener('touchmove',function(){window.__mochiTouchActive=true;if(window.__mochiUpdateHdScrub)window.__mochiUpdateHdScrub();},{passive:true,capture:true});" +
-            "document.addEventListener('pointermove',function(){if(window.__mochiTouchActive&&window.__mochiUpdateHdScrub)window.__mochiUpdateHdScrub();},{passive:true,capture:true});" +
+            "document.addEventListener('touchmove',function(){window.__mochiTouchActive=true;schedScrub();},{passive:true,capture:true});" +
+            "document.addEventListener('pointermove',function(){if(window.__mochiTouchActive)schedScrub();},{passive:true,capture:true});" +
             "document.addEventListener('touchend',function(){window.__mochiTouchActive=false;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();},{passive:true,capture:true});" +
             "document.addEventListener('pointerup',function(){window.__mochiTouchActive=false;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();},{passive:true,capture:true});" +
             "document.addEventListener('touchcancel',function(){window.__mochiTouchActive=false;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();},{passive:true,capture:true});" +
-            "document.addEventListener('click',function(){if(window.__mochiSyncPanelTop){setTimeout(window.__mochiSyncPanelTop,70);setTimeout(window.__mochiSyncPanelTop,260);setTimeout(window.__mochiSyncPanelTop,550);}},true);" +
-            "try{var moRaf=0;var mo=new MutationObserver(function(){if(moRaf)return;moRaf=requestAnimationFrame(function(){moRaf=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiUpdateHdScrub)window.__mochiUpdateHdScrub();});});" +
-            "if(document.body)mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['visibility','class','style']});}catch(e){}" +
+            "document.addEventListener('click',function(){if(window.__mochiSyncPanelTop){setTimeout(window.__mochiSyncPanelTop,90);setTimeout(window.__mochiSyncPanelTop,320);}},true);" +
+            "try{var moTimer=0;var mo=new MutationObserver(function(){if(window.__mochiTouchActive)schedScrub();if(moTimer)return;moTimer=setTimeout(function(){moTimer=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();},260);});" +
+            "if(document.body)mo.observe(document.body,{childList:true,subtree:true});}catch(e){}" +
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
             "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();var v=document.querySelector('video');if(!v)return;" +
             "if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);" +
@@ -3738,6 +3748,7 @@ class MainActivity : AppCompatActivity() {
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
         s.databaseEnabled = true
+        s.cacheMode = WebSettings.LOAD_DEFAULT
         s.mediaPlaybackRequiresUserGesture = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.loadWithOverviewMode = true
@@ -3799,6 +3810,13 @@ class MainActivity : AppCompatActivity() {
                 if (url.contains("/watch")) interceptBrowseWatch(url) else syncBrowseChrome(url)
             }
             applyBrowseScripts(view, force = false)
+        }
+
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) recreate()
+            }
+            return true
         }
     }
 
@@ -3876,6 +3894,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             applyPlayerScripts(view, force = false)
+        }
+
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) recreate()
+            }
+            return true
         }
     }
 
