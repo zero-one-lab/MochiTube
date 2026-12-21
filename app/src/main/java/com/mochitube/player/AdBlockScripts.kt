@@ -426,79 +426,11 @@ object AdBlockScripts {
                     .ytp-swatch-background-color {
                         background-color: $accentHex !important;
                     }
-                    .mochi-like-dislike-pill {
-                        display: inline-flex !important;
-                        align-items: center !important;
-                        flex-wrap: nowrap !important;
-                        width: auto !important;
-                        min-width: max-content !important;
-                        max-width: none !important;
-                        height: 36px !important;
-                        border-radius: 999px !important;
-                        background-color: $subtleLayerHex !important;
-                        border: 1px solid $borderColor !important;
-                        padding: 0 2px !important;
-                        margin: 0 !important;
-                        flex-shrink: 0 !important;
-                        overflow: visible !important;
-                    }
-                    .mochi-like-dislike-pill > *,
-                    .mochi-like-dislike-pill like-button-view-model,
-                    .mochi-like-dislike-pill dislike-button-view-model,
-                    .mochi-like-dislike-pill toggle-button-view-model,
-                    .mochi-like-dislike-pill button-view-model {
-                        display: inline-flex !important;
-                        align-items: center !important;
-                        width: auto !important;
-                        min-width: auto !important;
-                        max-width: none !important;
-                        flex-shrink: 0 !important;
-                        overflow: visible !important;
-                    }
-                    .mochi-vote-btn {
-                        display: inline-flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                        width: auto !important;
-                        min-width: auto !important;
-                        max-width: none !important;
-                        height: 34px !important;
-                        padding: 0 11px !important;
-                        gap: 5px !important;
-                        margin: 0 !important;
-                        background: transparent !important;
-                        border: none !important;
-                        border-radius: 999px !important;
-                        flex-shrink: 0 !important;
-                        overflow: visible !important;
-                        position: relative !important;
-                    }
-                    .mochi-like-btn::after {
-                        content: "" !important;
-                        position: absolute !important;
-                        right: 0 !important;
-                        top: 8px !important;
-                        bottom: 8px !important;
-                        width: 1px !important;
-                        background-color: $outlineHex !important;
-                    }
-                    .mochi-vote-count,
-                    .mochi-dislike-count {
-                        font-size: 12.5px !important;
-                        font-weight: 600 !important;
-                        line-height: 1 !important;
-                        color: $primaryTextHex !important;
-                        white-space: nowrap !important;
-                        display: inline-block !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
                     .mochi-watch-action-row {
                         display: flex !important;
                         flex-wrap: wrap !important;
                         align-items: center !important;
                         row-gap: 10px !important;
-                        column-gap: 10px !important;
                         overflow: visible !important;
                     }
                     .mochi-row-break {
@@ -509,14 +441,120 @@ object AdBlockScripts {
                         padding: 0 !important;
                         pointer-events: none !important;
                     }
-                    .mochi-action-bar-full {
+                    .mochi-actions-bar {
                         flex: 1 0 100% !important;
                         width: 100% !important;
+                        max-width: 100% !important;
                         display: flex !important;
                         align-items: center !important;
-                        gap: 10px !important;
+                        justify-content: flex-start !important;
+                        flex-wrap: nowrap !important;
+                        gap: 0 !important;
                         overflow-x: auto !important;
-                        padding-top: 2px !important;
+                        overflow-y: visible !important;
+                        padding: 2px 0 !important;
+                        margin: 0 !important;
+                        background: transparent !important;
+                        border: none !important;
+                        box-sizing: border-box !important;
+                    }
+                    .mochi-like-wrap,
+                    .mochi-dislike-wrap {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        width: auto !important;
+                        min-width: auto !important;
+                        max-width: none !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        flex-shrink: 0 !important;
+                        overflow: visible !important;
+                        background: transparent !important;
+                        border: none !important;
+                    }
+                    .mochi-like-wrap > *,
+                    .mochi-dislike-wrap > * {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        width: auto !important;
+                        min-width: auto !important;
+                        max-width: none !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        overflow: visible !important;
+                    }
+                    .mochi-vote-btn {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        width: auto !important;
+                        min-width: auto !important;
+                        max-width: none !important;
+                        height: 34px !important;
+                        gap: 5px !important;
+                        margin: 0 !important;
+                        background-color: $subtleLayerHex !important;
+                        border: none !important;
+                        flex-shrink: 0 !important;
+                        overflow: visible !important;
+                        position: relative !important;
+                        box-sizing: border-box !important;
+                    }
+                    .mochi-like-half {
+                        border-radius: 17px 0 0 17px !important;
+                        padding: 0 11px 0 12px !important;
+                    }
+                    .mochi-like-half::after {
+                        content: "" !important;
+                        position: absolute !important;
+                        right: 0 !important;
+                        top: 9px !important;
+                        bottom: 9px !important;
+                        width: 1px !important;
+                        background-color: $outlineHex !important;
+                    }
+                    .mochi-dislike-half {
+                        border-radius: 0 17px 17px 0 !important;
+                        padding: 0 12px 0 10px !important;
+                    }
+                    .mochi-vote-btn svg,
+                    .mochi-other-btn svg {
+                        width: 18px !important;
+                        height: 18px !important;
+                        flex-shrink: 0 !important;
+                    }
+                    .mochi-vote-count,
+                    .mochi-dislike-count {
+                        font-size: 12px !important;
+                        font-weight: 600 !important;
+                        letter-spacing: -0.01em !important;
+                        line-height: 1 !important;
+                        color: $primaryTextHex !important;
+                        white-space: nowrap !important;
+                        display: inline-block !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .mochi-other-action {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        margin: 0 0 0 8px !important;
+                        padding: 0 !important;
+                        flex-shrink: 0 !important;
+                        width: auto !important;
+                    }
+                    .mochi-other-btn {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        height: 34px !important;
+                        min-width: 38px !important;
+                        padding: 0 10px !important;
+                        border-radius: 17px !important;
+                        background-color: $subtleLayerHex !important;
+                        border: none !important;
+                        margin: 0 !important;
+                        box-sizing: border-box !important;
                     }
                     $lightForceRules
                     ::-webkit-scrollbar { display: none !important; }

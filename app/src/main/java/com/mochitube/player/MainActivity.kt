@@ -672,7 +672,7 @@ class MainActivity : AppCompatActivity() {
             playerWebView.evaluateJavascript(
                 "(function(){window.__mochiDislikeEnabled=false;window.__mochiLikeText='';window.__mochiDislikeText='';" +
                     "document.querySelectorAll('.mochi-vote-count,.mochi-dislike-count,.mochi-row-break').forEach(function(e){e.remove();});" +
-                    "document.querySelectorAll('.mochi-like-dislike-pill,.mochi-vote-btn,.mochi-like-btn,.mochi-watch-action-row,.mochi-action-bar-full').forEach(function(e){e.classList.remove('mochi-like-dislike-pill','mochi-vote-btn','mochi-like-btn','mochi-watch-action-row','mochi-action-bar-full');});})();",
+                    "document.querySelectorAll('.mochi-watch-action-row,.mochi-actions-bar,.mochi-like-wrap,.mochi-dislike-wrap,.mochi-vote-btn,.mochi-like-half,.mochi-dislike-half,.mochi-other-action,.mochi-other-btn').forEach(function(e){e.classList.remove('mochi-watch-action-row','mochi-actions-bar','mochi-like-wrap','mochi-dislike-wrap','mochi-vote-btn','mochi-like-half','mochi-dislike-half','mochi-other-action','mochi-other-btn');});})();",
                 null
             )
             return
@@ -3470,33 +3470,64 @@ class MainActivity : AppCompatActivity() {
             "if(m){var num=parseInt(m[1].replace(/[^\\d]/g,''),10);if(num>0)likeTxt=fmtVote(num);}" +
             "if(!likeTxt)likeTxt=window.__mochiLikeText||'';" +
             "}" +
-            "lBtn.classList.add('mochi-vote-btn','mochi-like-btn');" +
+            "lBtn.classList.add('mochi-vote-btn','mochi-like-half');" +
             "var lsp=lBtn.querySelector('.mochi-like-count');" +
             "if(likeTxt){if(!lsp){lsp=document.createElement('span');lsp.className='mochi-vote-count mochi-like-count';lBtn.appendChild(lsp);}if(lsp.textContent!==likeTxt)lsp.textContent=likeTxt;}" +
             "else if(lsp){lsp.remove();}" +
             "}" +
             "if(dBtn){" +
-            "dBtn.classList.add('mochi-vote-btn');" +
+            "dBtn.classList.add('mochi-vote-btn','mochi-dislike-half');" +
             "var dTxt=window.__mochiDislikeText||'';" +
             "var dsp=dBtn.querySelector('.mochi-dislike-count');" +
             "if(dTxt){if(!dsp){dsp=document.createElement('span');dsp.className='mochi-vote-count mochi-dislike-count';dBtn.appendChild(dsp);}if(dsp.textContent!==dTxt)dsp.textContent=dTxt;}" +
             "else if(dsp){dsp.remove();}" +
             "}" +
             "if(lBtn&&dBtn){" +
-            "var seg=lBtn.closest('ytm-segmented-like-dislike-button-renderer,segmented-like-dislike-button-view-model');" +
-            "if(!seg){var p=lBtn.parentElement;for(var h=0;h<5&&p&&p!==document.body;h++){if(p.contains(dBtn)){seg=p;break;}p=p.parentElement;}}" +
-            "if(seg){" +
-            "seg.classList.add('mochi-like-dislike-pill');" +
-            "var row=seg.parentElement;var child=seg;" +
-            "for(var r=0;r<4&&row&&row!==document.body;r++){" +
-            "if(row.querySelector('subscribe-button-view-model,ytm-subscribe-button-renderer,button[aria-label*=\"Đăng ký\" i],button[aria-label*=\"Đã đăng ký\" i],button[aria-label*=\"Subscribe\" i]')){" +
+            "var lca=lBtn.parentElement;" +
+            "for(var h=0;h<6&&lca&&lca!==document.body;h++){if(lca.contains(dBtn))break;lca=lca.parentElement;}" +
+            "if(lca&&lca.contains(dBtn)){" +
+            "var directOf=function(root,el){var c=el;while(c&&c.parentElement&&c.parentElement!==root)c=c.parentElement;return c;};" +
+            "var lWrap=directOf(lca,lBtn);var dWrap=directOf(lca,dBtn);" +
+            "if(lWrap&&lWrap!==lBtn)lWrap.classList.add('mochi-like-wrap');" +
+            "if(dWrap&&dWrap!==dBtn)dWrap.classList.add('mochi-dislike-wrap');" +
+            "var bar=lca;" +
+            "var btnCount=lca.querySelectorAll('button').length;" +
+            "if(btnCount<=2&&lca.parentElement){" +
+            "lca.classList.add('mochi-like-wrap');" +
+            "bar=lca.parentElement;" +
+            "}" +
+            "var hasOwner=function(el){return !!el.querySelector('img,a[href*=\"/@\"],a[href*=\"/channel/\"],yt-avatar-shape,ytm-profile-icon');};" +
+            "if(bar&&!hasOwner(bar)){" +
+            "bar.classList.add('mochi-actions-bar');" +
+            "var kids=bar.children;" +
+            "for(var k=0;k<kids.length;k++){" +
+            "var ch=kids[k];" +
+            "if(ch.contains(lBtn)||ch.contains(dBtn))continue;" +
+            "ch.classList.add('mochi-other-action');" +
+            "var ob=ch.tagName==='BUTTON'?ch:ch.querySelector('button');if(ob)ob.classList.add('mochi-other-btn');" +
+            "}" +
+            "}" +
+            "var row=bar;var actChild=bar;" +
+            "for(var r=0;r<7&&row&&row!==document.body;r++){" +
+            "if(hasOwner(row)){" +
             "row.classList.add('mochi-watch-action-row');" +
-            "if(child===seg){" +
-            "var prev=child.previousElementSibling;" +
-            "if(!prev||!prev.classList.contains('mochi-row-break')){var br=document.createElement('div');br.className='mochi-row-break';row.insertBefore(br,child);}" +
-            "}else{child.classList.add('mochi-action-bar-full');}" +
+            "if(actChild===bar&&!hasOwner(bar)){" +
+            "bar.classList.add('mochi-actions-bar');" +
+            "}else if(actChild&&!hasOwner(actChild)){" +
+            "actChild.style.setProperty('flex','1 0 100%','important');" +
+            "actChild.style.setProperty('width','100%','important');" +
+            "actChild.style.setProperty('max-width','100%','important');" +
+            "}else{" +
+            "var firstAct=directOf(row,lBtn);" +
+            "if(firstAct&&firstAct.parentElement===row){" +
+            "var prev=firstAct.previousElementSibling;" +
+            "if(!prev||!prev.classList.contains('mochi-row-break')){var br=document.createElement('div');br.className='mochi-row-break';row.insertBefore(br,firstAct);}" +
+            "var sib=firstAct.nextElementSibling;" +
+            "while(sib){if(!sib.contains(dBtn)&&!sib.classList.contains('mochi-row-break')){sib.classList.add('mochi-other-action');var sb=sib.tagName==='BUTTON'?sib:sib.querySelector('button');if(sb)sb.classList.add('mochi-other-btn');}sib=sib.nextElementSibling;}" +
+            "}" +
+            "}" +
             "break;}" +
-            "child=row;row=row.parentElement;}}}" +
+            "actChild=row;row=row.parentElement;}}}" +
             "};" +
             "window.__mochiRenderDislike=renderDislike;" +
             "var applySpeedLoopBoost=function(v){" +
