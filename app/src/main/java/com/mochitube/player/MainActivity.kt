@@ -2858,6 +2858,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         addToggleRow(
+            "Âm lượng ổn định (Stable Volume)",
+            "Cân bằng đoạn nói nhỏ & tiếng quá to — chạy cho cả Livestream",
+            AppPrefs.isStableVolumeEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setStableVolumeEnabled(this, on)
+            if (hasActiveVideo()) applyPlayerScripts(playerWebView, force = true)
+        }
+
+        addToggleRow(
             "Tiết kiệm 4G & Pin khi phát nền",
             "Tự hạ hình xuống 144p khi tắt màn hình, giữ nguyên tiếng",
             AppPrefs.isAudioSaverBgEnabled(this),
@@ -3256,7 +3266,7 @@ class MainActivity : AppCompatActivity() {
         val js = if (active) {
             "(function(){window.__mochiInPip=$pipFlag;window.__mochiInMini=$miniFlag;window.scrollTo(0,0);" +
                 "var s=document.getElementById('mochi-pip-css');if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}" +
-                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar,ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,.bottom-sheet-media-menu-item,tp-yt-paper-dialog,.dialog-container,.ytp-settings-menu,.ytp-popup,ytm-engagement-panel-section-list-renderer{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
+                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar,ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,.bottom-sheet-media-menu-item,tp-yt-paper-dialog,.dialog-container,.ytp-settings-menu,.ytp-popup,ytm-engagement-panel-section-list-renderer,#mochi-livechat-panel{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
         } else {
             "(function(){window.__mochiInPip=false;window.__mochiInMini=false;window.__mochiInBg=false;var s=document.getElementById('mochi-pip-css');if(s)s.remove();window.dispatchEvent(new Event('resize'));})();"
         }
@@ -3462,6 +3472,8 @@ class MainActivity : AppCompatActivity() {
         val preferHd = AppPrefs.isPreferHdEnabled(this)
         val sbEnabled = AppPrefs.isSponsorBlockEnabled(this)
         val autoLoop = AppPrefs.isAutoLoopEnabled(this)
+        val stableVol = AppPrefs.isStableVolumeEnabled(this)
+        val darkThemeFlag = if (isLightMode()) 0 else 1
         val defaultSpeedStr = String.format(Locale.US, "%.2f", AppPrefs.getDefaultSpeed(this))
         val boostGainStr = String.format(Locale.US, "%.2f", AppPrefs.getVolumeBoostPercent(this) / 100.0)
         if (url.contains("/watch")) {
@@ -3472,6 +3484,8 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiPreferHd=$preferHd;" +
             "window.__mochiSbEnabled=$sbEnabled;" +
             "window.__mochiAutoLoop=$autoLoop;" +
+            "window.__mochiStableVol=$stableVol;" +
+            "window.__mochiDarkFlag=$darkThemeFlag;" +
             "window.__mochiDefaultSpeed=$defaultSpeedStr;" +
             "window.__mochiBoostGain=$boostGainStr;" +
             "window.__mochiSleepEnd=$sleepEndOfVideo;" +
@@ -3577,9 +3591,14 @@ class MainActivity : AppCompatActivity() {
             "v.loop=!!(window.__mochiAutoLoop&&!window.__mochiSleepEnd);" +
             "if(!isAd&&!window.__mochiHold2x){var ds=window.__mochiDefaultSpeed||1.0;if(Math.abs(v.playbackRate-ds)>0.02)v.playbackRate=ds;}" +
             "var g=window.__mochiBoostGain||1.0;" +
-            "try{if(g>1.01||v.__mochiGainNode){" +
-            "if(!v.__mochiGainNode){var AC=window.AudioContext||window.webkitAudioContext;if(AC){var ctx=new AC();var src=ctx.createMediaElementSource(v);var comp=ctx.createDynamicsCompressor();comp.threshold.value=-12;comp.ratio.value=6;var gn=ctx.createGain();gn.gain.value=g;src.connect(comp);comp.connect(gn);gn.connect(ctx.destination);v.__mochiAudioCtx=ctx;v.__mochiGainNode=gn;}}" +
-            "if(v.__mochiGainNode)v.__mochiGainNode.gain.value=g;" +
+            "var sv=!!window.__mochiStableVol;" +
+            "try{if(g>1.01||sv||v.__mochiGainNode){" +
+            "if(!v.__mochiGainNode){var AC=window.AudioContext||window.webkitAudioContext;if(AC){var ctx=new AC();var src=ctx.createMediaElementSource(v);var comp=ctx.createDynamicsCompressor();var gn=ctx.createGain();src.connect(comp);comp.connect(gn);gn.connect(ctx.destination);v.__mochiAudioCtx=ctx;v.__mochiCompNode=comp;v.__mochiGainNode=gn;}}" +
+            "if(v.__mochiCompNode){" +
+            "if(sv){v.__mochiCompNode.threshold.value=-24;v.__mochiCompNode.knee.value=24;v.__mochiCompNode.ratio.value=8;v.__mochiCompNode.attack.value=0.004;v.__mochiCompNode.release.value=0.22;}" +
+            "else{v.__mochiCompNode.threshold.value=-12;v.__mochiCompNode.knee.value=12;v.__mochiCompNode.ratio.value=(g>1.01?6:1);}" +
+            "}" +
+            "if(v.__mochiGainNode)v.__mochiGainNode.gain.value=(sv?Math.min(2.2,g*1.18):g);" +
             "if(v.__mochiAudioCtx&&v.__mochiAudioCtx.state==='suspended')v.__mochiAudioCtx.resume().catch(function(){});" +
             "}}catch(e){}};" +
             "window.__mochiApplySpeedLoopBoost=applySpeedLoopBoost;" +
@@ -3636,7 +3655,66 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiNotifyReady=notifyReady;" +
             "window.__mochiReportAspect=reportAspect;" +
             "window.__mochiUnpinChips=unpinChips;" +
+            "var syncWatchTopGap=function(){" +
+            "var pc=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
+            "if(!pc)return;" +
+            "var h=Math.round(pc.getBoundingClientRect().bottom);" +
+            "if(h<80)return;" +
+            "document.documentElement.style.setProperty('--mochi-player-bottom',h+'px');" +
+            "if((window.scrollY||0)>8)return;" +
+            "var meta=document.querySelector('ytm-slim-video-metadata-section-renderer,ytm-watch-metadata');" +
+            "var below=document.querySelector('ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player')||meta;" +
+            "if(!meta||!below||meta.offsetHeight<20)return;" +
+            "var ov=Math.round(h-meta.getBoundingClientRect().top);" +
+            "if(ov>4&&ov<140){" +
+            "var curPt=parseFloat(getComputedStyle(below).paddingTop)||0;" +
+            "below.style.setProperty('padding-top',(Math.round(curPt)+ov+4)+'px','important');" +
+            "below.setAttribute('data-mochi-live-pad','1');" +
+            "}else if(ov<-24&&below.getAttribute('data-mochi-live-pad')==='1'){" +
+            "below.style.removeProperty('padding-top');" +
+            "below.removeAttribute('data-mochi-live-pad');" +
+            "}};" +
+            "window.__mochiSyncWatchTopGap=syncWatchTopGap;" +
+            "var syncLiveChat=function(){" +
+            "var vid='';try{vid=new URL(location.href).searchParams.get('v')||'';}catch(e){}" +
+            "if(!vid){var oc=document.getElementById('mochi-livechat-card');if(oc)oc.remove();var op=document.getElementById('mochi-livechat-panel');if(op){op.classList.remove('mlc-open');var f0=op.querySelector('iframe');if(f0)f0.src='about:blank';}return;}" +
+            "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+            "var resp=null;try{if(mp&&typeof mp.getPlayerResponse==='function')resp=mp.getPlayerResponse();}catch(e){}" +
+            "if(!resp)resp=window.ytInitialPlayerResponse;" +
+            "var vd=resp&&resp.videoDetails;" +
+            "var hasNativeChat=!!document.querySelector('ytm-live-chat-entry-point-renderer,.live-chat-entry-point');" +
+            "var hasComments=!!document.querySelector('ytm-comments-entry-point-header-renderer,.comment-teaser-card');" +
+            "var isLive=!!(vd&&(vd.isLive||vd.isUpcoming))||(!hasComments&&!!(vd&&vd.isLiveContent))||(!hasComments&&!!document.querySelector('.ytp-live,.ytp-live-badge'));" +
+            "var card=document.getElementById('mochi-livechat-card');" +
+            "if(!isLive||hasNativeChat){if(card)card.remove();return;}" +
+            "if(card&&card.getAttribute('data-vid')===vid&&card.isConnected)return;" +
+            "var anchor=document.querySelector('ytm-slim-video-metadata-section-renderer,ytm-watch-metadata');" +
+            "if(!anchor||!anchor.parentElement)return;" +
+            "if(!card){" +
+            "card=document.createElement('div');card.id='mochi-livechat-card';" +
+            "card.innerHTML='<div class=\"mlc-left\"><span class=\"mlc-dot\"></span><div><div class=\"mlc-title\">Trò chuyện trực tiếp</div><div class=\"mlc-sub\">Xem bình luận livestream</div></div></div><span class=\"mlc-btn\">Mở chat</span>';" +
+            "card.addEventListener('click',function(){" +
+            "syncWatchTopGap();" +
+            "var curVid=card.getAttribute('data-vid')||'';" +
+            "if(!curVid)return;" +
+            "var pan=document.getElementById('mochi-livechat-panel');" +
+            "if(!pan){" +
+            "pan=document.createElement('div');pan.id='mochi-livechat-panel';" +
+            "pan.innerHTML='<div class=\"mlc-hdr\"><span class=\"mlc-hdr-title\">🔴 Trò chuyện trực tiếp</span><button type=\"button\" class=\"mlc-close\" aria-label=\"Đóng\">✕</button></div><iframe allow=\"autoplay; encrypted-media\"></iframe>';" +
+            "pan.querySelector('.mlc-close').addEventListener('click',function(){pan.classList.remove('mlc-open');var ifr=pan.querySelector('iframe');if(ifr)ifr.src='about:blank';});" +
+            "document.body.appendChild(pan);" +
+            "}" +
+            "var ifr=pan.querySelector('iframe');" +
+            "var chatUrl='https://www.youtube.com/live_chat?is_popout=1&v='+encodeURIComponent(curVid)+'&embed_domain=m.youtube.com&dark_theme='+(window.__mochiDarkFlag?1:0);" +
+            "if(ifr&&ifr.src!==chatUrl)ifr.src=chatUrl;" +
+            "pan.classList.add('mlc-open');" +
+            "});}" +
+            "card.setAttribute('data-vid',vid);" +
+            "anchor.parentElement.insertBefore(card,anchor.nextSibling);" +
+            "};" +
+            "window.__mochiSyncLiveChat=syncLiveChat;" +
             "var syncPanelTop=function(){" +
+            "syncWatchTopGap();" +
             "var panels=document.querySelectorAll('ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,.engagement-panel-container');" +
             "var hasOpen=false;" +
             "for(var j=0;j<panels.length;j++){if(panels[j].offsetHeight>=100){hasOpen=true;break;}}" +
@@ -3742,7 +3820,7 @@ class MainActivity : AppCompatActivity() {
             "if((ok&&window.__mochiReadySentFor===location.href)||Date.now()>(window.__mochiUnmuteUntil||0)){" +
             "clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}},280);" +
             "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
-            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;window.__mochiLastDislikeKey='';window.__mochiSbSpecHref='';window.__mochiSbBest=null;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
+            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;window.__mochiLastDislikeKey='';window.__mochiSbSpecHref='';window.__mochiSbBest=null;var lcp=document.getElementById('mochi-livechat-panel');if(lcp){lcp.classList.remove('mlc-open');var lf=lcp.querySelector('iframe');if(lf)lf.src='about:blank';}if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiSyncLiveChat)window.__mochiSyncLiveChat();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
             "window.addEventListener('resize',function(){if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});" +
             "var scrubRaf=0;" +
             "var schedScrub=function(){if(scrubRaf||!window.__mochiTouchActive)return;scrubRaf=requestAnimationFrame(function(){scrubRaf=0;if(window.__mochiUpdateHdScrub)window.__mochiUpdateHdScrub();});};" +
@@ -3754,10 +3832,10 @@ class MainActivity : AppCompatActivity() {
             "document.addEventListener('pointerup',function(){window.__mochiTouchActive=false;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();},{passive:true,capture:true});" +
             "document.addEventListener('touchcancel',function(){window.__mochiTouchActive=false;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();},{passive:true,capture:true});" +
             "document.addEventListener('click',function(){if(window.__mochiSyncPanelTop){setTimeout(window.__mochiSyncPanelTop,90);setTimeout(window.__mochiSyncPanelTop,320);}},true);" +
-            "try{var moTimer=0;var mo=new MutationObserver(function(){if(window.__mochiTouchActive)schedScrub();if(moTimer)return;moTimer=setTimeout(function(){moTimer=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();},260);});" +
+            "try{var moTimer=0;var mo=new MutationObserver(function(){if(window.__mochiTouchActive)schedScrub();if(moTimer)return;moTimer=setTimeout(function(){moTimer=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiSyncLiveChat)window.__mochiSyncLiveChat();if(window.__mochiRenderDislike)window.__mochiRenderDislike();},260);});" +
             "if(document.body)mo.observe(document.body,{childList:true,subtree:true});}catch(e){}" +
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
-            "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();var v=document.querySelector('video');if(!v)return;" +
+            "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiSyncLiveChat)window.__mochiSyncLiveChat();if(window.__mochiRenderDislike)window.__mochiRenderDislike();var v=document.querySelector('video');if(!v)return;" +
             "if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);" +
             "if(!v.__mochiBound){v.__mochiBound=true;" +
             "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
@@ -3772,7 +3850,7 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiReportAspect(v);" +
             "push(!v.paused);};" +
             "setInterval(bind,2500);bind();}" +
-            "unpinChips();syncPanelTop();renderDislike();applySpeedLoopBoost();forceUnmute();notifyReady();})();"
+            "unpinChips();syncPanelTop();syncLiveChat();renderDislike();applySpeedLoopBoost();forceUnmute();notifyReady();})();"
         view?.evaluateJavascript(bridgeJs, null)
     }
 

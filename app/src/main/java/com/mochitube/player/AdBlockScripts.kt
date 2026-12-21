@@ -617,6 +617,100 @@ object AdBlockScripts {
                         letter-spacing: 0.02em !important;
                         white-space: nowrap !important;
                     }
+                    #mochi-livechat-card {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: space-between !important;
+                        margin: 10px 12px 6px 12px !important;
+                        padding: 11px 14px !important;
+                        border-radius: 14px !important;
+                        background-color: $cardColor !important;
+                        border: 1px solid $borderColor !important;
+                        color: $primaryTextHex !important;
+                        cursor: pointer !important;
+                        box-sizing: border-box !important;
+                    }
+                    #mochi-livechat-card .mlc-left {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 8px !important;
+                        min-width: 0 !important;
+                    }
+                    #mochi-livechat-card .mlc-dot {
+                        width: 8px !important;
+                        height: 8px !important;
+                        border-radius: 999px !important;
+                        background-color: #FF2E4C !important;
+                        flex-shrink: 0 !important;
+                    }
+                    #mochi-livechat-card .mlc-title {
+                        font-size: 13.5px !important;
+                        font-weight: 700 !important;
+                        color: $primaryTextHex !important;
+                        white-space: nowrap !important;
+                    }
+                    #mochi-livechat-card .mlc-sub {
+                        font-size: 12px !important;
+                        color: $secondaryTextHex !important;
+                        white-space: nowrap !important;
+                    }
+                    #mochi-livechat-card .mlc-btn {
+                        padding: 5px 11px !important;
+                        border-radius: 999px !important;
+                        background-color: $accentHex !important;
+                        color: $onAccentHex !important;
+                        font-size: 12px !important;
+                        font-weight: 700 !important;
+                        flex-shrink: 0 !important;
+                    }
+                    #mochi-livechat-panel {
+                        position: fixed !important;
+                        left: 0 !important;
+                        right: 0 !important;
+                        bottom: 0 !important;
+                        top: var(--mochi-player-bottom, 220px) !important;
+                        z-index: 9990 !important;
+                        display: none !important;
+                        flex-direction: column !important;
+                        background-color: $bgColor !important;
+                    }
+                    #mochi-livechat-panel.mlc-open {
+                        display: flex !important;
+                    }
+                    #mochi-livechat-panel .mlc-hdr {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: space-between !important;
+                        height: 44px !important;
+                        padding: 0 14px !important;
+                        background-color: $cardColor !important;
+                        border-bottom: 1px solid $dividerColor !important;
+                        flex-shrink: 0 !important;
+                    }
+                    #mochi-livechat-panel .mlc-hdr-title {
+                        font-size: 14px !important;
+                        font-weight: 700 !important;
+                        color: $primaryTextHex !important;
+                    }
+                    #mochi-livechat-panel .mlc-close {
+                        width: 32px !important;
+                        height: 32px !important;
+                        border-radius: 16px !important;
+                        border: none !important;
+                        background-color: $subtleLayerHex !important;
+                        color: $primaryTextHex !important;
+                        font-size: 16px !important;
+                        font-weight: 700 !important;
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                    }
+                    #mochi-livechat-panel iframe {
+                        flex: 1 1 auto !important;
+                        width: 100% !important;
+                        border: none !important;
+                        background-color: $bgColor !important;
+                    }
                     $lightForceRules
                     ::-webkit-scrollbar { display: none !important; }
                     $adRule

@@ -82,6 +82,7 @@ object AppPrefs {
     private const val KEY_HIDE_ENDSCREEN = "hide_endscreen"
     private const val KEY_SWIPE_FULLSCREEN = "swipe_fullscreen"
     private const val KEY_INCOGNITO = "incognito_enabled"
+    private const val KEY_STABLE_VOLUME = "stable_volume_enabled"
 
     val THEMES: List<AppTheme> = listOf(
         AppTheme(
@@ -297,5 +298,14 @@ object AppPrefs {
     fun setIncognitoEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_INCOGNITO, enabled).apply()
+    }
+
+    fun isStableVolumeEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_STABLE_VOLUME, false)
+
+    fun setStableVolumeEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_STABLE_VOLUME, enabled).apply()
     }
 }
