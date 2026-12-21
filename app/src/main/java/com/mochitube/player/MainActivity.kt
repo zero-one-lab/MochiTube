@@ -1,6 +1,9 @@
 package com.mochitube.player
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -140,7 +143,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var rootFrame: FrameLayout
-    private lateinit var shellColumn: LinearLayout
+    private lateinit var shellColumn: FrameLayout
     private lateinit var browseContainer: FrameLayout
     private lateinit var headerOverlay: LinearLayout
     private lateinit var incognitoBanner: TextView
@@ -163,6 +166,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loadingCaption: TextView
     private lateinit var navDivider: View
     private lateinit var bottomBar: LinearLayout
+    private lateinit var bottomChrome: LinearLayout
+    private var navHidden = false
+    private var navHideFraction = 0f
+    private var navScrollAccum = 0f
+    private var navIgnoreScrollUntil = 0L
+    private var navAnimator: ValueAnimator? = null
 
     private lateinit var miniBar: LinearLayout
     private lateinit var miniTitle: TextView
@@ -385,6 +394,77 @@ class MainActivity : AppCompatActivity() {
         statusScrim.alpha = 0f
     }
 
+    /** Đường kẻ 1dp + thanh tab 64dp. */
+    private fun navChromeHeight(): Int = dp(1) + dp(64)
+
+    private fun setBrowseBottomMargin(px: Int) {
+        val lp = browseContainer.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.bottomMargin == px) return
+        lp.bottomMargin = px
+        browseContainer.layoutParams = lp
+    }
+
+    private fun applyNavHideFraction(fraction: Float) {
+        navHideFraction = fraction
+        bottomChrome.translationY = navChromeHeight() * fraction
+        val miniShift = if (playerState == PlayerState.MINI) dp(58) * fraction else 0f
+        miniBar.translationY = miniShift
+        if (playerState == PlayerState.MINI && !isInPip()) playerWebView.translationY = miniShift
+    }
+
+    /** Hiện lại thanh tab ngay, dùng khi đổi trang / đổi trạng thái màn hình. */
+    private fun resetBottomBar() {
+        navAnimator?.cancel()
+        navAnimator = null
+        navHidden = false
+        navScrollAccum = 0f
+        applyNavHideFraction(0f)
+        setBrowseBottomMargin(if (bottomBar.visibility == View.VISIBLE) navChromeHeight() else 0)
+    }
+
+    /**
+     * Ẩn/hiện thanh tab khi cuộn. Khung web chỉ đổi kích thước một lần mỗi lần ẩn/hiện
+     * (không đổi theo từng khung hình) để cuộn không bị giật.
+     */
+    private fun setNavHidden(hidden: Boolean) {
+        if (navHidden == hidden || bottomBar.visibility != View.VISIBLE) return
+        navHidden = hidden
+        navScrollAccum = 0f
+        navIgnoreScrollUntil = SystemClock.uptimeMillis() + 280L
+        navAnimator?.cancel()
+        if (hidden) setBrowseBottomMargin(0)
+        val animator = ValueAnimator.ofFloat(navHideFraction, if (hidden) 1f else 0f)
+        navAnimator = animator
+        animator.duration = 180L
+        animator.addUpdateListener { applyNavHideFraction(it.animatedValue as Float) }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (navAnimator !== animator) return
+                navAnimator = null
+                if (!navHidden && bottomBar.visibility == View.VISIBLE) {
+                    navIgnoreScrollUntil = SystemClock.uptimeMillis() + 120L
+                    setBrowseBottomMargin(navChromeHeight())
+                }
+            }
+        })
+        animator.start()
+    }
+
+    private fun onBrowseScrolled(scrollY: Int, dy: Int) {
+        if (scrollY <= dp(6)) {
+            setNavHidden(false)
+            return
+        }
+        if (dy == 0 || SystemClock.uptimeMillis() < navIgnoreScrollUntil) return
+        if ((dy > 0) != (navScrollAccum > 0f)) navScrollAccum = 0f
+        navScrollAccum += dy
+        if (navScrollAccum > dp(24) && browseWebView.canScrollVertically(1)) {
+            setNavHidden(true)
+        } else if (navScrollAccum < -dp(16)) {
+            setNavHidden(false)
+        }
+    }
+
     private fun videoIdFromUrl(url: String): String? = runCatching {
         val u = Uri.parse(url)
         u.getQueryParameter("v")?.takeIf { it.length >= 6 } ?: run {
@@ -474,8 +554,7 @@ class MainActivity : AppCompatActivity() {
         rootFrame = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        shellColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        shellColumn = FrameLayout(this).apply {
             layoutParams = fullLp()
         }
         headerFrame = createHeader()
@@ -512,6 +591,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 headerOverlay.translationY = -headerScrollOffset
                 statusScrim.alpha = (headerScrollOffset / hideMax.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                onBrowseScrolled(scrollY, scrollY - oldScrollY)
             }
         }
 
@@ -631,7 +711,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         browseContainer = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = fullLp().apply { bottomMargin = navChromeHeight() }
             addView(pullRefresh)
             addView(headerOverlay)
             addView(statusScrim)
@@ -640,8 +720,17 @@ class MainActivity : AppCompatActivity() {
         miniBar = createMiniBar()
 
         shellColumn.addView(browseContainer)
-        shellColumn.addView(navDivider)
-        shellColumn.addView(bottomBar)
+        bottomChrome = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+            addView(navDivider)
+            addView(bottomBar)
+        }
+        shellColumn.addView(bottomChrome)
 
         rootFrame.addView(shellColumn)
         rootFrame.addView(miniBar)
@@ -966,7 +1055,8 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun restoreUiForCurrentState() {
+    /** [syncPlayer] phát lại sự kiện play/pause cho player của YouTube; chỉ cần khi quay về từ nền hoặc PiP. */
+    private fun restoreUiForCurrentState(syncPlayer: Boolean = true) {
         if (isInPip() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val inBg = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         playerWebView.evaluateJavascript("window.__mochiInBg=$inBg;window.__mochiInPip=false;", null)
@@ -1013,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.visibility = View.VISIBLE
                 setVideoOnlyCss(active = false, force = true)
                 pauseBrowseWebView()
-                syncPlayerUiAfterPip()
+                if (syncPlayer) syncPlayerUiAfterPip()
             }
         }
         syncBrowseChrome(browseWebView.url ?: activeBrowseUrl)
@@ -3279,6 +3369,7 @@ class MainActivity : AppCompatActivity() {
         navDivider.visibility = if (bottom) View.VISIBLE else View.GONE
         bottomBar.visibility = if (bottom) View.VISIBLE else View.GONE
         resetHeaderScroll()
+        resetBottomBar()
         syncBrowseTopPaddingJs()
     }
 
@@ -4196,7 +4287,7 @@ class MainActivity : AppCompatActivity() {
             }, 220)
         }
 
-        override fun onHideCustomView() = leaveFullscreen()
+        override fun onHideCustomView() = finishLeaveFullscreen()
     }
 
     private fun rotateForFullscreen() {
@@ -4226,17 +4317,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Thoát toàn màn hình do người dùng (vuốt xuống / nút Quay lại). Phải báo cho WebView thoát TRƯỚC khi
+     * gỡ view: nếu gỡ trước, WebView coi trang đã bị ẩn, giải phóng bộ giải mã và video phải tải lại.
+     * WebView sẽ gọi onHideCustomView() -> finishLeaveFullscreen() để dọn giao diện.
+     */
     private fun leaveFullscreen() {
+        val leavingView = fullScreenView ?: return
+        val callback = fullScreenCallback ?: return
+        fullScreenCallback = null
         fullScreenHost?.resetZoom()
-        fullScreenHost?.removeAllViews()
-        fullScreenHost?.let { rootFrame.removeView(it) }
+        callback.onCustomViewHidden()
+        rootFrame.postDelayed({
+            if (!isFinishing && !isDestroyed && fullScreenView === leavingView) finishLeaveFullscreen()
+        }, 500)
+    }
+
+    private fun finishLeaveFullscreen() {
+        if (fullScreenView == null) return
+        val host = fullScreenHost
         fullScreenHost = null
         fullScreenView = null
-        fullScreenCallback?.onCustomViewHidden()
         fullScreenCallback = null
+        host?.resetZoom()
+        host?.removeAllViews()
+        host?.let { rootFrame.removeView(it) }
         requestedOrientation = savedOrientation
-        restoreUiForCurrentState()
-        resetPlayerViewportLayout()
+        restoreUiForCurrentState(syncPlayer = false)
         playerWebView.postDelayed({
             if (!isFinishing && !isDestroyed && fullScreenView == null) {
                 ViewCompat.requestApplyInsets(rootFrame)
@@ -4445,6 +4552,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         cancelSleepTimer()
         cancelPortrait2x()
+        navAnimator?.cancel()
+        navAnimator = null
         dismissSettingsSheet()
         closeLiveChat()
         cancelNavFallback()
