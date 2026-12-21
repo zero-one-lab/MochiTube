@@ -8,3 +8,7 @@
 /captures
 .externalNativeBuild
 .cxx
+
+# Khóa ký APK: không bao giờ commit
+*.jks
+*.keystore
