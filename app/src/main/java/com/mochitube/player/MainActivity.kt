@@ -3812,29 +3812,27 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiSyncLiveChat=syncLiveChat;" +
             "var syncPanelTop=function(){" +
             "syncWatchTopGap();" +
-            "var panels=document.querySelectorAll('ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,.engagement-panel-container');" +
-            "var hasOpen=false;" +
-            "for(var j=0;j<panels.length;j++){if(panels[j].offsetHeight>=100){hasOpen=true;break;}}" +
-            "if(!hasOpen)return;" +
             "var pc=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
             "if(!pc)return;" +
             "var h=Math.round(pc.getBoundingClientRect().bottom);" +
             "if(h<80)return;" +
             "document.documentElement.style.setProperty('--mochi-player-bottom',h+'px');" +
+            "var panels=document.querySelectorAll('ytm-engagement-panel-section-list-renderer[visibility=\"ENGAGEMENT_PANEL_VISIBILITY_EXPANDED\"],ytm-engagement-panel[visibility=\"ENGAGEMENT_PANEL_VISIBILITY_EXPANDED\"]');" +
             "for(var i=0;i<panels.length;i++){" +
             "var p=panels[i];" +
             "if(p.offsetHeight<100)continue;" +
+            "var pr=p.getBoundingClientRect();" +
+            "if(pr.top>=window.innerHeight-60)continue;" +
             "var cur=p;" +
-            "for(var d=0;d<6&&cur&&cur!==document.body;d++){" +
+            "for(var d=0;d<4&&cur&&cur!==document.body;d++){" +
+            "if(cur.querySelector&&cur.querySelector('#player-container-id,ytm-slim-video-metadata-section-renderer,ytm-single-column-watch-next-results-renderer'))break;" +
             "var cs=getComputedStyle(cur);" +
             "if(cs.display!=='none'&&cs.visibility!=='hidden'&&(cs.position==='fixed'||cs.position==='absolute')){" +
             "var r=cur.getBoundingClientRect();" +
             "var gap=Math.round(r.top-h);" +
-            "if(gap>2&&gap<280){" +
+            "if(gap>2&&gap<220){" +
             "cur.style.setProperty('top',h+'px','important');" +
             "cur.style.setProperty('bottom','0px','important');" +
-            "cur.style.setProperty('margin-top','0px','important');" +
-            "cur.style.setProperty('transform','none','important');" +
             "cur.style.setProperty('height','calc(100% - '+h+'px)','important');" +
             "cur.style.setProperty('max-height','calc(100% - '+h+'px)','important');" +
             "}}cur=cur.parentElement;}}};" +
@@ -4042,11 +4040,8 @@ class MainActivity : AppCompatActivity() {
             val u = req?.url?.toString() ?: return false
             val scheme = req.url?.scheme?.lowercase() ?: ""
             if (scheme == "intent" || scheme == "vnd.youtube") return true
-            if (playerState == PlayerState.EXPANDED && isBrowseRoute(u)) {
-                runOnUiThread {
-                    minimizePlayer()
-                    browseWebView.loadUrl(u)
-                }
+            if (hasActiveVideo() && isBrowseRoute(u)) {
+                runOnUiThread { openBrowseUrlFromPlayer(u) }
                 return true
             }
             return false
