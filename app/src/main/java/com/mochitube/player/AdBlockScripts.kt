@@ -760,17 +760,62 @@ object AdBlockScripts {
                         }
                     }
                     var chipBar = document.querySelector('ytm-feed-filter-chip-bar-renderer');
-                    if (chipBar && !chipBar.__mochiFullBleed) {
-                        chipBar.__mochiFullBleed = true;
-                        var cp = chipBar.parentElement;
-                        for (var k = 0; k < 3 && cp && cp !== document.body; k++) {
-                            if (cp.offsetHeight > 0 && cp.offsetHeight < 96) {
-                                cp.style.setProperty('padding-left', '0', 'important');
-                                cp.style.setProperty('padding-right', '0', 'important');
-                                cp.style.setProperty('margin-left', '0', 'important');
-                                cp.style.setProperty('margin-right', '0', 'important');
+                    if (chipBar) {
+                        if (!chipBar.__mochiFullBleed) {
+                            chipBar.__mochiFullBleed = true;
+                            var cp = chipBar.parentElement;
+                            for (var k = 0; k < 3 && cp && cp !== document.body; k++) {
+                                if (cp.offsetHeight > 0 && cp.offsetHeight < 96) {
+                                    cp.style.setProperty('padding-left', '0', 'important');
+                                    cp.style.setProperty('padding-right', '0', 'important');
+                                    cp.style.setProperty('margin-left', '0', 'important');
+                                    cp.style.setProperty('margin-right', '0', 'important');
+                                }
+                                cp = cp.parentElement;
                             }
-                            cp = cp.parentElement;
+                        }
+                        var browseRoot = chipBar.closest('ytm-browse');
+                        var firstCard = null;
+                        if (browseRoot) {
+                            var cards = browseRoot.querySelectorAll('ytm-rich-item-renderer, ytm-video-with-context-renderer');
+                            for (var ci = 0; ci < cards.length; ci++) {
+                                if (cards[ci].offsetHeight > 60) { firstCard = cards[ci]; break; }
+                            }
+                        }
+                        if (firstCard && chipBar.offsetHeight > 20 && firstCard.offsetHeight > 60) {
+                            var gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
+                            if (gap > 16) {
+                                var scan = chipBar;
+                                for (var s = 0; s < 3 && scan && scan !== browseRoot; s++) {
+                                    var nxt = scan.nextElementSibling;
+                                    if (nxt && !nxt.contains(firstCard) && nxt.offsetHeight >= 20 && nxt.offsetHeight <= 80 && !nxt.querySelector('img,video,a,button') && (nxt.textContent || '').trim() === '') {
+                                        nxt.style.setProperty('height', '0px', 'important');
+                                        nxt.style.setProperty('min-height', '0px', 'important');
+                                        nxt.style.setProperty('padding', '0px', 'important');
+                                        nxt.style.setProperty('margin', '0px', 'important');
+                                    }
+                                    scan = scan.parentElement;
+                                }
+                                gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
+                                if (gap > 16) {
+                                    var fc = firstCard;
+                                    for (var u = 0; u < 5 && fc && fc !== browseRoot && fc !== document.body; u++) {
+                                        if (fc.contains(chipBar)) break;
+                                        var fcs = getComputedStyle(fc);
+                                        var pt = parseFloat(fcs.paddingTop) || 0;
+                                        var mt = parseFloat(fcs.marginTop) || 0;
+                                        if (pt >= 20) fc.style.setProperty('padding-top', '4px', 'important');
+                                        if (mt >= 20) fc.style.setProperty('margin-top', '0px', 'important');
+                                        fc = fc.parentElement;
+                                    }
+                                }
+                                gap = Math.round(firstCard.getBoundingClientRect().top - chipBar.getBoundingClientRect().bottom);
+                                if (gap > 18 && gap < 90) {
+                                    var cbWrap = chipBar.parentElement && chipBar.parentElement.offsetHeight > chipBar.offsetHeight + 18 && chipBar.parentElement.offsetHeight < 120 && !chipBar.parentElement.contains(firstCard)
+                                        ? chipBar.parentElement : chipBar;
+                                    cbWrap.style.setProperty('margin-bottom', (-Math.min(gap - 8, 64)) + 'px', 'important');
+                                }
+                            }
                         }
                     }
                 };
