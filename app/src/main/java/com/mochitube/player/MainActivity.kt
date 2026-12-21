@@ -966,7 +966,8 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun restoreUiForCurrentState() {
+    /** [syncPlayer] phát lại sự kiện play/pause cho player của YouTube; chỉ cần khi quay về từ nền hoặc PiP. */
+    private fun restoreUiForCurrentState(syncPlayer: Boolean = true) {
         if (isInPip() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val inBg = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         playerWebView.evaluateJavascript("window.__mochiInBg=$inBg;window.__mochiInPip=false;", null)
@@ -1013,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.visibility = View.VISIBLE
                 setVideoOnlyCss(active = false, force = true)
                 pauseBrowseWebView()
-                syncPlayerUiAfterPip()
+                if (syncPlayer) syncPlayerUiAfterPip()
             }
         }
         syncBrowseChrome(browseWebView.url ?: activeBrowseUrl)
@@ -4196,7 +4197,7 @@ class MainActivity : AppCompatActivity() {
             }, 220)
         }
 
-        override fun onHideCustomView() = leaveFullscreen()
+        override fun onHideCustomView() = finishLeaveFullscreen()
     }
 
     private fun rotateForFullscreen() {
@@ -4226,17 +4227,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Thoát toàn màn hình do người dùng (vuốt xuống / nút Quay lại). Phải báo cho WebView thoát TRƯỚC khi
+     * gỡ view: nếu gỡ trước, WebView coi trang đã bị ẩn, giải phóng bộ giải mã và video phải tải lại.
+     * WebView sẽ gọi onHideCustomView() -> finishLeaveFullscreen() để dọn giao diện.
+     */
     private fun leaveFullscreen() {
+        val leavingView = fullScreenView ?: return
+        val callback = fullScreenCallback ?: return
+        fullScreenCallback = null
         fullScreenHost?.resetZoom()
-        fullScreenHost?.removeAllViews()
-        fullScreenHost?.let { rootFrame.removeView(it) }
+        callback.onCustomViewHidden()
+        rootFrame.postDelayed({
+            if (!isFinishing && !isDestroyed && fullScreenView === leavingView) finishLeaveFullscreen()
+        }, 500)
+    }
+
+    private fun finishLeaveFullscreen() {
+        if (fullScreenView == null) return
+        val host = fullScreenHost
         fullScreenHost = null
         fullScreenView = null
-        fullScreenCallback?.onCustomViewHidden()
         fullScreenCallback = null
+        host?.resetZoom()
+        host?.removeAllViews()
+        host?.let { rootFrame.removeView(it) }
         requestedOrientation = savedOrientation
-        restoreUiForCurrentState()
-        resetPlayerViewportLayout()
+        restoreUiForCurrentState(syncPlayer = false)
         playerWebView.postDelayed({
             if (!isFinishing && !isDestroyed && fullScreenView == null) {
                 ViewCompat.requestApplyInsets(rootFrame)
