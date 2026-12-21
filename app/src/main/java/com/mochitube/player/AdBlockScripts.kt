@@ -170,7 +170,13 @@ object AdBlockScripts {
             html body ytm-badge-and-byline-renderer, html body ytm-badge-and-byline-renderer *,
             html body .subhead, html body .secondary-text,
             html body .factoid-label {
-                color: #555566 !important;
+                color: #3F3F50 !important;
+                opacity: 1 !important;
+            }
+            html body ytm-slim-video-metadata-section-renderer *,
+            html body ytm-slim-video-information-renderer *,
+            html body ytm-watch-metadata * {
+                opacity: 1 !important;
             }
             html body ytm-browse c3-icon, html body ytm-browse yt-icon, html body ytm-browse svg,
             html body ytm-search c3-icon, html body ytm-search yt-icon, html body ytm-search svg,
@@ -202,6 +208,37 @@ object AdBlockScripts {
             html body ytm-slim-video-action-bar-renderer path[stroke],
             html body toggle-button-view-model path[stroke] {
                 stroke: #14141C !important;
+            }
+            html body ytm-creator-heart-renderer,
+            html body creator-heart-view-model,
+            html body [class*="creator-heart"],
+            html body [aria-label*="tim" i],
+            html body [aria-label*="Heart" i],
+            html body ytm-comment-view-model button[disabled],
+            html body comment-view-model button[disabled],
+            html body ytm-comment-renderer button[disabled],
+            html body ytm-creator-heart-renderer *,
+            html body creator-heart-view-model *,
+            html body [class*="creator-heart"] * {
+                opacity: 1 !important;
+                filter: none !important;
+                background-color: transparent !important;
+            }
+            html body ytm-creator-heart-renderer img,
+            html body creator-heart-view-model img,
+            html body [class*="creator-heart"] img {
+                opacity: 1 !important;
+                filter: none !important;
+            }
+            html body ytm-creator-heart-renderer svg path,
+            html body creator-heart-view-model svg path,
+            html body [class*="creator-heart"] svg path,
+            html body [aria-label*="tim" i] svg path,
+            html body [aria-label*="Heart" i] svg path,
+            html body .creator-heart-icon path {
+                fill: #FF0033 !important;
+                stroke: #FFFFFF !important;
+                stroke-width: 1.2px !important;
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline,
@@ -405,13 +442,10 @@ object AdBlockScripts {
                     }
                     .player-container, #player-container-id, .sticky-player {
                         top: 0 !important;
+                        z-index: 30 !important;
                     }
                     ytm-feed-filter-chip-bar-renderer,
-                    .feed-filter-chip-bar-renderer,
-                    ytm-related-chip-cloud-renderer,
-                    .related-chips-slot-wrapper,
-                    ytm-chip-cloud-renderer,
-                    .chip-cloud-renderer {
+                    .feed-filter-chip-bar-renderer {
                         position: relative !important;
                         top: auto !important;
                         width: 100% !important;
@@ -420,6 +454,16 @@ object AdBlockScripts {
                         padding-left: 0 !important;
                         padding-right: 0 !important;
                         box-sizing: border-box !important;
+                        background-color: $bgColor !important;
+                        border-bottom: none !important;
+                    }
+                    ytm-related-chip-cloud-renderer,
+                    .related-chips-slot-wrapper,
+                    ytm-chip-cloud-renderer,
+                    .chip-cloud-renderer {
+                        position: static !important;
+                        top: auto !important;
+                        z-index: auto !important;
                         background-color: $bgColor !important;
                         border-bottom: none !important;
                     }

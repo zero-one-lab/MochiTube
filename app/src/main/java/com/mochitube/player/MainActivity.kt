@@ -309,6 +309,7 @@ class MainActivity : AppCompatActivity() {
             val cookieVal = "PREF=${parts.joinToString("&")}; domain=.youtube.com; path=/; max-age=31536000; SameSite=Lax"
             cm.setCookie("https://m.youtube.com", cookieVal)
             cm.setCookie("https://www.youtube.com", cookieVal)
+            cm.setCookie("https://www.youtube.com", cookieVal)
             cm.flush()
         }
     }
@@ -3744,7 +3745,7 @@ class MainActivity : AppCompatActivity() {
             "}" +
             "var ifr=pan.querySelector('iframe');" +
             "var chatUrl='https://www.youtube.com/live_chat?is_popout=1&v='+encodeURIComponent(curVid)+'&embed_domain=m.youtube.com&dark_theme='+(window.__mochiDarkFlag?1:0);" +
-            "if(ifr&&ifr.src!==chatUrl)ifr.src=chatUrl;" +
+            "if(ifr){ifr.style.colorScheme=window.__mochiDarkFlag?'dark':'light';if(ifr.src!==chatUrl)ifr.src=chatUrl;}" +
             "pan.classList.add('mlc-open');" +
             "});}" +
             "card.setAttribute('data-vid',vid);" +
