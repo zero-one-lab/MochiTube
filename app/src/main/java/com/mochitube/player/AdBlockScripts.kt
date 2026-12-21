@@ -84,9 +84,28 @@ object AdBlockScripts {
             html body bottom-sheet-layout,
             html body .bottom-sheet-container,
             html body tp-yt-paper-dialog,
-            html body .dialog-container {
-                background-color: $bgColor !important;
+            html body yt-dialog-view-model,
+            html body yt-confirm-dialog-renderer,
+            html body ytm-confirm-dialog-renderer,
+            html body .dialog {
+                background-color: $cardColor !important;
                 background-image: none !important;
+                color: #14141C !important;
+            }
+            html body .dialog-container {
+                background-color: transparent !important;
+                background-image: none !important;
+            }
+            html body yt-dialog-view-model *,
+            html body yt-confirm-dialog-renderer *,
+            html body ytm-confirm-dialog-renderer *,
+            html body .dialog * {
+                color: #14141C !important;
+            }
+            html body yt-dialog-view-model button,
+            html body yt-confirm-dialog-renderer button,
+            html body .dialog button {
+                background-color: rgba(0,0,0,0.06) !important;
                 color: #14141C !important;
             }
             html body ytm-expandable-video-description-body-renderer > *,
@@ -243,8 +262,11 @@ object AdBlockScripts {
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline,
             html body ytm-browse button-view-model button,
-            html body ytm-browse yt-button-view-model button {
+            html body ytm-browse yt-button-view-model button,
+            html body ytm-browse yt-subscribe-button-view-model button,
+            html body ytm-browse ytm-subscribe-button-renderer button {
                 background-color: rgba(0,0,0,0.06) !important;
+                border: 1px solid rgba(0,0,0,0.08) !important;
                 color: #14141C !important;
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
@@ -294,6 +316,43 @@ object AdBlockScripts {
             html body ytm-watch ytm-thumbnail-overlay-time-status-renderer {
                 background-color: rgba(0,0,0,0.78) !important;
                 color: #FFFFFF !important;
+            }
+            html body ytm-browse [role="tab"],
+            html body ytm-browse [role="tab"] *,
+            html body yt-tab-shape,
+            html body yt-tab-shape *,
+            html body .yt-tab-shape-wiz__tab,
+            html body .yt-tab-shape-wiz__tab * {
+                color: #5E5E70 !important;
+                opacity: 1 !important;
+            }
+            html body ytm-browse [role="tab"][aria-selected="true"],
+            html body ytm-browse [role="tab"][aria-selected="true"] *,
+            html body yt-tab-shape[aria-selected="true"],
+            html body yt-tab-shape[aria-selected="true"] *,
+            html body .yt-tab-shape-wiz__tab--tab-selected,
+            html body .yt-tab-shape-wiz__tab--tab-selected * {
+                color: #14141C !important;
+                font-weight: 700 !important;
+                opacity: 1 !important;
+            }
+            html body .yt-tab-shape-wiz__tab-bar--tab-bar-selected,
+            html body .ytTabGroupShapeSlider,
+            html body yt-tab-group-shape [class*="slider"],
+            html body yt-tab-group-shape [class*="tab-bar--selected"] {
+                background-color: $accentHex !important;
+                border-color: $accentHex !important;
+            }
+            html body .yt-spec-avatar-shape__live-badge,
+            html body .yt-spec-avatar-shape__live-badge *,
+            html body [class*="badge-shape--live"],
+            html body [class*="badge-shape--live"] *,
+            html body [class*="live-badge"],
+            html body [class*="live-badge"] *,
+            html body .badge-style-type-live-now,
+            html body .badge-style-type-live-now * {
+                color: #FFFFFF !important;
+                fill: #FFFFFF !important;
             }
             html body ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
             html body ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
