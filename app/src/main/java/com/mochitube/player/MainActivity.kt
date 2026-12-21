@@ -3480,18 +3480,22 @@ class MainActivity : AppCompatActivity() {
             loadSponsorBlockForUrl(url)
             loadDislikeForUrl(url)
         }
-        val bridgeJs = "(function(){" +
-            "window.__mochiPreferHd=$preferHd;" +
-            "window.__mochiSbEnabled=$sbEnabled;" +
-            "window.__mochiAutoLoop=$autoLoop;" +
-            "window.__mochiStableVol=$stableVol;" +
-            "window.__mochiDarkFlag=$darkThemeFlag;" +
-            "window.__mochiDefaultSpeed=$defaultSpeedStr;" +
-            "window.__mochiBoostGain=$boostGainStr;" +
-            "window.__mochiSleepEnd=$sleepEndOfVideo;" +
-            "window.__mochiUnmuteUntil=Date.now()+4500;" +
-            "window.__mochiReadySentFor='';" +
-            "var fmtVote=function(n){" +
+        val bridgeJs = buildString {
+            append(
+                "(function(){" +
+                "window.__mochiPreferHd=$preferHd;" +
+                "window.__mochiSbEnabled=$sbEnabled;" +
+                "window.__mochiAutoLoop=$autoLoop;" +
+                "window.__mochiStableVol=$stableVol;" +
+                "window.__mochiDarkFlag=$darkThemeFlag;" +
+                "window.__mochiDefaultSpeed=$defaultSpeedStr;" +
+                "window.__mochiBoostGain=$boostGainStr;" +
+                "window.__mochiSleepEnd=$sleepEndOfVideo;" +
+                "window.__mochiUnmuteUntil=Date.now()+4500;" +
+                "window.__mochiReadySentFor='';"
+            )
+            append(
+                "var fmtVote=function(n){" +
             "if(!n||n<=0)return '';" +
             "if(n<1000)return String(n);" +
             "if(n<10000)return (n/1000).toFixed(1).replace('.0','')+'N';" +
@@ -3583,7 +3587,9 @@ class MainActivity : AppCompatActivity() {
             "actChild=row;row=row.parentElement;}}}" +
             "if(document.querySelector('.mochi-dislike-count')||document.querySelector('.mochi-like-count')){window.__mochiLastDislikeKey=rKey;}" +
             "};" +
-            "window.__mochiRenderDislike=renderDislike;" +
+            "window.__mochiRenderDislike=renderDislike;"
+            )
+            append(
             "var applySpeedLoopBoost=function(v){" +
             "if(!v)v=document.querySelector('video');if(!v)return;" +
             "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
@@ -3654,7 +3660,9 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiForceUnmute=forceUnmute;" +
             "window.__mochiNotifyReady=notifyReady;" +
             "window.__mochiReportAspect=reportAspect;" +
-            "window.__mochiUnpinChips=unpinChips;" +
+            "window.__mochiUnpinChips=unpinChips;"
+            )
+            append(
             "var syncWatchTopGap=function(){" +
             "var pc=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
             "if(!pc)return;" +
@@ -3739,7 +3747,9 @@ class MainActivity : AppCompatActivity() {
             "cur.style.setProperty('height','calc(100% - '+h+'px)','important');" +
             "cur.style.setProperty('max-height','calc(100% - '+h+'px)','important');" +
             "}}cur=cur.parentElement;}}};" +
-            "window.__mochiSyncPanelTop=syncPanelTop;" +
+            "window.__mochiSyncPanelTop=syncPanelTop;"
+            )
+            append(
             "var parseSbSpec=function(){" +
             "if(window.__mochiSbSpecHref===location.href&&window.__mochiSbBest)return window.__mochiSbBest;" +
             "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
@@ -3813,7 +3823,9 @@ class MainActivity : AppCompatActivity() {
             "if(tm)tm.textContent=fmtSec(sec);" +
             "wr.classList.add('mochi-scrub-on');};" +
             "window.__mochiUpdateHdScrub=updateHdScrub;" +
-            "window.__mochiHideHdScrub=hideHdScrub;" +
+            "window.__mochiHideHdScrub=hideHdScrub;"
+            )
+            append(
             "if(window.__mochiUnmuteTimer){clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}" +
             "window.__mochiUnmuteTimer=setInterval(function(){" +
             "var ok=window.__mochiForceUnmute();window.__mochiNotifyReady();" +
@@ -3851,6 +3863,8 @@ class MainActivity : AppCompatActivity() {
             "push(!v.paused);};" +
             "setInterval(bind,2500);bind();}" +
             "unpinChips();syncPanelTop();syncLiveChat();renderDislike();applySpeedLoopBoost();forceUnmute();notifyReady();})();"
+            )
+        }
         view?.evaluateJavascript(bridgeJs, null)
     }
 
