@@ -283,6 +283,42 @@ object AdBlockScripts {
                 stroke: #FFFFFF !important;
                 stroke-width: 1.2px !important;
             }
+            html body ytm-engagement-panel button,
+            html body ytm-engagement-panel-section-list-renderer button,
+            html body .engagement-panel-container button,
+            html body ytm-engagement-panel a.yt-spec-button-shape-next,
+            html body ytm-engagement-panel .yt-spec-button-shape-next,
+            html body ytm-engagement-panel .yt-spec-button-shape-next--filled,
+            html body ytm-engagement-panel-section-list-renderer .yt-spec-button-shape-next,
+            html body ytm-engagement-panel yt-button-view-model button,
+            html body ytm-engagement-panel button-view-model button {
+                background-color: $cardColor !important;
+                background-image: none !important;
+                border: 1px solid rgba(0,0,0,0.10) !important;
+                color: #14141C !important;
+            }
+            html body ytm-engagement-panel button *,
+            html body ytm-engagement-panel-section-list-renderer button *,
+            html body .engagement-panel-container button *,
+            html body ytm-engagement-panel a.yt-spec-button-shape-next *,
+            html body ytm-engagement-panel .yt-spec-button-shape-next *,
+            html body ytm-engagement-panel .yt-spec-button-shape-next--filled *,
+            html body ytm-engagement-panel-section-list-renderer .yt-spec-button-shape-next * {
+                color: #14141C !important;
+            }
+            html body ytm-engagement-panel button.icon-button,
+            html body ytm-engagement-panel-section-list-renderer button.icon-button,
+            html body ytm-engagement-panel .yt-spec-button-shape-next--icon-button,
+            html body ytm-engagement-panel .yt-spec-button-shape-next--icon-only-default,
+            html body ytm-engagement-panel ytm-menu-renderer button,
+            html body ytm-engagement-panel-section-list-renderer ytm-menu-renderer button,
+            html body ytm-engagement-panel ytm-comment-view-model button,
+            html body ytm-engagement-panel comment-view-model button,
+            html body ytm-engagement-panel ytm-comment-renderer button,
+            html body ytm-engagement-panel-title-header-renderer button {
+                background-color: transparent !important;
+                border: none !important;
+            }
             html body ytm-menu-renderer,
             html body .media-item-menu,
             html body .compact-media-item-menu,
@@ -291,6 +327,10 @@ object AdBlockScripts {
             html body ytm-video-card-renderer ytm-menu-renderer,
             html body ytm-video-card-renderer .menu-button,
             html body yt-lockup-metadata-view-model .menu-button,
+            html body [class*="menu-button"],
+            html body [class*="menu-button"] button,
+            html body .yt-spec-button-shape-next--icon-button,
+            html body .yt-spec-button-shape-next--icon-only-default,
             html body .details ytm-menu-renderer,
             html body .details .menu-button {
                 background-color: transparent !important;
@@ -300,8 +340,6 @@ object AdBlockScripts {
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline,
-            html body ytm-browse button-view-model button,
-            html body ytm-browse yt-button-view-model button,
             html body ytm-browse yt-subscribe-button-view-model button,
             html body ytm-browse ytm-subscribe-button-renderer button,
             html body ytm-watch yt-subscribe-button-view-model button,
@@ -315,8 +353,6 @@ object AdBlockScripts {
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline *,
-            html body ytm-browse button-view-model button *,
-            html body ytm-browse yt-button-view-model button *,
             html body ytm-browse yt-subscribe-button-view-model button *,
             html body ytm-browse ytm-subscribe-button-renderer button *,
             html body ytm-watch yt-subscribe-button-view-model button *,
@@ -327,9 +363,13 @@ object AdBlockScripts {
             html body ytm-browse button[aria-label*="Menu" i],
             html body ytm-browse button[aria-label*="Tùy chọn" i],
             html body ytm-browse button[aria-label*="Thao tác" i],
+            html body ytm-browse button[aria-label*="Tác vụ" i],
             html body ytm-browse button[aria-label*="Action" i],
             html body ytm-browse ytm-menu-renderer button,
             html body ytm-browse .menu-button,
+            html body ytm-browse [class*="menu-button"] button,
+            html body ytm-browse .yt-spec-button-shape-next--icon-button,
+            html body ytm-browse .yt-spec-button-shape-next--icon-only-default,
             html body ytm-browse yt-lockup-metadata-view-model button-view-model button,
             html body ytm-browse yt-lockup-metadata-view-model yt-button-view-model button,
             html body ytm-browse ytm-video-with-context-renderer ytm-menu-renderer button,
@@ -432,6 +472,27 @@ object AdBlockScripts {
                 background-color: rgba(0,0,0,0.78) !important;
                 color: #FFFFFF !important;
             }
+            html body ytm-browse a yt-thumbnail-view-model *,
+            html body ytm-browse a yt-collection-thumbnail-view-model *,
+            html body ytm-browse a yt-thumbnail-overlay-badge-view-model *,
+            html body ytm-browse a thumbnail-overlay-badge-view-model *,
+            html body ytm-browse a yt-thumbnail-badge-view-model *,
+            html body ytm-browse a yt-thumbnail-bottom-overlay-view-model *,
+            html body ytm-browse a ytm-thumbnail-overlay-time-status-renderer,
+            html body ytm-browse a ytm-thumbnail-overlay-time-status-renderer *,
+            html body ytm-browse a badge-shape,
+            html body ytm-browse a badge-shape *,
+            html body ytm-browse a [class*="badge-shape"],
+            html body ytm-browse a [class*="badge-shape"] *,
+            html body ytm-browse a [class*="BadgeShape"],
+            html body ytm-browse a [class*="BadgeShape"] *,
+            html body ytm-search a yt-thumbnail-view-model *,
+            html body ytm-search a yt-collection-thumbnail-view-model *,
+            html body ytm-search a badge-shape *,
+            html body ytm-search a [class*="BadgeShape"] *,
+            html body ytm-watch a yt-thumbnail-view-model *,
+            html body ytm-watch a badge-shape *,
+            html body ytm-watch a [class*="BadgeShape"] *,
             html body ytm-browse yt-thumbnail-view-model span,
             html body ytm-browse yt-collection-thumbnail-view-model span,
             html body ytm-browse ytm-thumbnail-overlay-time-status-renderer span,
@@ -443,8 +504,12 @@ object AdBlockScripts {
             html body ytm-watch .yt-badge-shape__text,
             html body ytm-browse .badge-shape-wiz__text,
             html body ytm-search .badge-shape-wiz__text,
-            html body ytm-watch .badge-shape-wiz__text {
+            html body ytm-watch .badge-shape-wiz__text,
+            html body ytm-browse [class*="BadgeShapeText"],
+            html body ytm-search [class*="BadgeShapeText"],
+            html body ytm-watch [class*="BadgeShapeText"] {
                 color: #FFFFFF !important;
+                fill: #FFFFFF !important;
             }
             html body ytm-reel-player-overlay-renderer yt-subscribe-button-view-model button,
             html body ytm-reel-player-overlay-renderer yt-subscribe-button-view-model button * {

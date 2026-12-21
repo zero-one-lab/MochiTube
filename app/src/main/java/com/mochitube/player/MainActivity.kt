@@ -75,6 +75,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -3064,8 +3065,10 @@ class MainActivity : AppCompatActivity() {
 
         syncSheetStyles()
 
-        val scroll = ScrollView(this).apply {
+        val scroll = NestedScrollView(this).apply {
             isVerticalScrollBarEnabled = false
+            isNestedScrollingEnabled = true
+            isFillViewport = true
             addView(root)
         }
         sheet.setContentView(scroll)
