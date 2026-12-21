@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shellColumn: LinearLayout
     private lateinit var browseContainer: FrameLayout
     private lateinit var headerOverlay: LinearLayout
+    private lateinit var incognitoBanner: TextView
     private lateinit var statusScrim: View
     private lateinit var headerFrame: FrameLayout
     private lateinit var headerDivider: View
@@ -160,6 +161,9 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var adBlockEnabled = true
+    @Volatile
+    private var incognitoEnabled = false
+    private var audioSaverApplied = false
     private var playerWarmed = false
     private var prewarmScheduled = false
     private var pendingBrowseGoBack = false
@@ -189,6 +193,7 @@ class MainActivity : AppCompatActivity() {
     private var sleepEndOfVideo = false
     private val sleepTimerTask = Runnable { triggerSleepTimer() }
     private var lastSponsorVideoId = ""
+    private var lastDislikeVideoId = ""
     private var lastBgVideoId = ""
 
     private val miniOutline = object : ViewOutlineProvider() {
@@ -291,7 +296,8 @@ class MainActivity : AppCompatActivity() {
     private fun browseTopPadDp(): Int {
         if (headerOverlay.visibility != View.VISIBLE) return 0
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        return ((sysTopPx / density) + 59f).roundToInt()
+        val bannerDp = if (::incognitoBanner.isInitialized && incognitoBanner.visibility == View.VISIBLE) 26f else 0f
+        return ((sysTopPx / density) + 59f + bannerDp).roundToInt()
     }
 
     private fun syncBrowseTopPaddingJs() {
@@ -329,6 +335,7 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         askNotificationPermission()
         adBlockEnabled = AppPrefs.isAdBlockEnabled(this)
+        incognitoEnabled = AppPrefs.isIncognitoEnabled(this)
 
         val filter = IntentFilter().apply {
             addAction(BackgroundPlayService.ACTION_PLAY)
@@ -463,6 +470,20 @@ class MainActivity : AppCompatActivity() {
             addView(browseWebView)
         }
 
+        incognitoBanner = TextView(this).apply {
+            text = "🕵️ Chế độ Ẩn danh đang bật • Không lưu lịch sử (chạm để tắt)"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setBackgroundColor(Color.parseColor("#2A2438"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26))
+            visibility = if (incognitoEnabled) View.VISIBLE else View.GONE
+            setOnClickListener {
+                setIncognitoMode(false)
+            }
+        }
+
         headerOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             elevation = dp(4).toFloat()
@@ -472,6 +493,7 @@ class MainActivity : AppCompatActivity() {
                 Gravity.TOP
             )
             addView(headerFrame)
+            addView(incognitoBanner)
             addView(headerDivider)
         }
 
@@ -620,10 +642,92 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setVideoPlaybackRate(rate: Float) {
+    private fun setVideoPlaybackRate(rate: Float, holding2x: Boolean = false) {
         val r = String.format(Locale.US, "%.2f", rate)
         playerWebView.evaluateJavascript(
-            "(function(){var v=document.querySelector('video');if(v)v.playbackRate=$r;})();",
+            "(function(){window.__mochiHold2x=$holding2x;var v=document.querySelector('video');if(v)v.playbackRate=$r;})();",
+            null
+        )
+    }
+
+    private fun setIncognitoMode(enabled: Boolean) {
+        incognitoEnabled = enabled
+        AppPrefs.setIncognitoEnabled(this, enabled)
+        if (::incognitoBanner.isInitialized) {
+            incognitoBanner.visibility = if (enabled) View.VISIBLE else View.GONE
+        }
+        if (!enabled) {
+            browseWebView.clearHistory()
+            Toast.makeText(this, "Đã tắt Chế độ Ẩn danh", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "🕵️ Đã bật Ẩn danh • Chặn lưu lịch sử YouTube", Toast.LENGTH_SHORT).show()
+        }
+        resetHeaderScroll()
+        syncBrowseTopPaddingJs()
+    }
+
+    private fun loadDislikeForUrl(url: String) {
+        val vid = videoIdFromUrl(url) ?: return
+        if (!AppPrefs.isShowDislikeEnabled(this)) {
+            playerWebView.evaluateJavascript(
+                "(function(){window.__mochiDislikeEnabled=false;window.__mochiDislikeText='';document.querySelectorAll('.mochi-dislike-count').forEach(function(e){e.remove();});})();",
+                null
+            )
+            return
+        }
+        if (vid == lastDislikeVideoId) return
+        lastDislikeVideoId = vid
+        playerWebView.evaluateJavascript(
+            "(function(){window.__mochiDislikeEnabled=true;window.__mochiDislikeVid='$vid';window.__mochiDislikeText='';})();",
+            null
+        )
+        ReturnDislikeClient.fetchDislikeLabel(vid) { label ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (videoIdFromUrl(currentWatchUrl) == vid || lastDislikeVideoId == vid) {
+                    val safe = label.replace("'", "")
+                    playerWebView.evaluateJavascript(
+                        "(function(){window.__mochiDislikeEnabled=true;window.__mochiDislikeVid='$vid';window.__mochiDislikeText='$safe';if(window.__mochiRenderDislike)window.__mochiRenderDislike();})();",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun setBackgroundAudioSaver(active: Boolean) {
+        if (!hasActiveVideo()) {
+            audioSaverApplied = false
+            return
+        }
+        if (active) {
+            if (!AppPrefs.isAudioSaverBgEnabled(this) || audioSaverApplied) return
+            audioSaverApplied = true
+            playerWebView.evaluateJavascript(
+                "(function(){window.__mochiAudioSaver=true;var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');if(!mp)return;try{if(typeof mp.setPlaybackQualityRange==='function')mp.setPlaybackQualityRange('tiny','small');if(typeof mp.setPlaybackQuality==='function')mp.setPlaybackQuality('tiny');}catch(e){}})();",
+                null
+            )
+        } else {
+            if (!audioSaverApplied) return
+            audioSaverApplied = false
+            val preferHd = AppPrefs.isPreferHdEnabled(this)
+            playerWebView.evaluateJavascript(
+                "(function(){window.__mochiAudioSaver=false;window.__mochiHdDoneFor='';var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');if(!mp)return;try{if($preferHd&&window.__mochiApplyHd){window.__mochiApplyHd();}else{if(typeof mp.setPlaybackQualityRange==='function')mp.setPlaybackQualityRange('auto','auto');if(typeof mp.setPlaybackQuality==='function')mp.setPlaybackQuality('auto');}}catch(e){}})();",
+                null
+            )
+        }
+    }
+
+    private fun enterFullscreenFromSwipe() {
+        if (fullScreenView != null || playerState != PlayerState.EXPANDED) return
+        playerWebView.evaluateJavascript(
+            "(function(){" +
+                "var btn=document.querySelector('button.fullscreen-icon,button.ytp-fullscreen-button,button[aria-label*=\"Toàn màn hình\" i],button[aria-label*=\"Full screen\" i],button[aria-label*=\"Fullscreen\" i]');" +
+                "if(btn){try{btn.click();return;}catch(e){}}" +
+                "var v=document.querySelector('#movie_player video')||document.querySelector('video');" +
+                "var p=document.getElementById('movie_player')||v;" +
+                "if(p){try{if(p.requestFullscreen)p.requestFullscreen();else if(p.webkitRequestFullscreen)p.webkitRequestFullscreen();else if(v&&v.webkitEnterFullscreen)v.webkitEnterFullscreen();}catch(e){}}" +
+                "})();",
             null
         )
     }
@@ -667,6 +771,7 @@ class MainActivity : AppCompatActivity() {
         rootFrame.removeCallbacks(sleepTimerTask)
         sleepTimerEndMs = 0L
         sleepEndOfVideo = true
+        playerWebView.evaluateJavascript("window.__mochiSleepEnd=true;", null)
         Toast.makeText(this, "🌙 Sẽ tạm dừng khi hết video này", Toast.LENGTH_SHORT).show()
     }
 
@@ -674,6 +779,9 @@ class MainActivity : AppCompatActivity() {
         rootFrame.removeCallbacks(sleepTimerTask)
         sleepTimerEndMs = 0L
         sleepEndOfVideo = false
+        if (::playerWebView.isInitialized) {
+            playerWebView.evaluateJavascript("window.__mochiSleepEnd=false;", null)
+        }
     }
 
     private fun triggerSleepTimer() {
@@ -1134,7 +1242,9 @@ class MainActivity : AppCompatActivity() {
         playerWebView.translationY = 0f
         playerWebView.alpha = 1f
         lastSponsorVideoId = ""
+        lastDislikeVideoId = ""
         lastBgVideoId = ""
+        audioSaverApplied = false
         playerWebView.elevation = 0f
         playerWebView.clipToOutline = false
         playerWebView.outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -1305,7 +1415,7 @@ class MainActivity : AppCompatActivity() {
             if (mode == 0 && !isPinching && !isScreenLocked) {
                 mode = 5
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                setVideoPlaybackRate(2.0f)
+                setVideoPlaybackRate(2.0f, true)
                 showHud("⏩ Tua nhanh 2.0x", 1f)
             }
         }
@@ -1681,7 +1791,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     removeCallbacks(fs2xTask)
                     if (ev.pointerCount >= 2) {
-                        if (mode == 5) setVideoPlaybackRate(1.0f)
+                        if (mode == 5) setVideoPlaybackRate(AppPrefs.getDefaultSpeed(this@MainActivity), false)
                         mode = 3
                         isPinching = true
                         return true
@@ -1703,8 +1813,20 @@ class MainActivity : AppCompatActivity() {
                     if (safeY && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         val isVertical = abs(dy) > abs(dx) * 1.35f
                         val zoomedIn = currentZoom > 1.02f
-                        val inLeftEdge = downX < width * (if (zoomedIn) 0.22f else 0.5f)
-                        val inRightEdge = downX > width * (if (zoomedIn) 0.78f else 0.5f)
+                        val swipeExitEnabled = !zoomedIn && AppPrefs.isSwipeFullscreenEnabled(this@MainActivity)
+                        val leftFrac = when {
+                            zoomedIn -> 0.22f
+                            swipeExitEnabled -> 0.33f
+                            else -> 0.5f
+                        }
+                        val rightFrac = when {
+                            zoomedIn -> 0.78f
+                            swipeExitEnabled -> 0.67f
+                            else -> 0.5f
+                        }
+                        val inLeftEdge = downX < width * leftFrac
+                        val inRightEdge = downX > width * rightFrac
+                        val inCenterSwipeDown = swipeExitEnabled && !inLeftEdge && !inRightEdge && dy > touchSlop
                         if (isVertical && inLeftEdge) {
                             mode = 1
                             if (currentBrightness < 0f) currentBrightness = readInitialBrightness()
@@ -1715,6 +1837,10 @@ class MainActivity : AppCompatActivity() {
                             mode = 2
                             startVal = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
                             lastAppliedVol = startVal.toInt()
+                            downY = ev.y
+                            return true
+                        } else if (isVertical && inCenterSwipeDown) {
+                            mode = 6
                             downY = ev.y
                             return true
                         } else if (zoomedIn) {
@@ -1728,7 +1854,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(fs2xTask)
                     if (mode == 5) {
-                        setVideoPlaybackRate(1.0f)
+                        setVideoPlaybackRate(AppPrefs.getDefaultSpeed(this@MainActivity), false)
                         mode = 0
                         scheduleHideHud()
                         return true
@@ -1743,14 +1869,18 @@ class MainActivity : AppCompatActivity() {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount >= 2) {
                     removeCallbacks(fs2xTask)
-                    if (mode == 5) setVideoPlaybackRate(1.0f)
+                    if (mode == 5) setVideoPlaybackRate(AppPrefs.getDefaultSpeed(this@MainActivity), false)
                     mode = 3
                     isPinching = true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (mode == 5) return true
                     if (!isPinching && ev.pointerCount == 1) {
-                        if (mode == 1) {
+                        if (mode == 6) {
+                            val pull = (ev.y - downY).coerceAtLeast(0f)
+                            val pct = (pull / dp(72).toFloat()).coerceIn(0f, 1f)
+                            showHud(if (pct >= 1f) "↙ Thả tay để thoát toàn màn hình" else "↙ Vuốt xuống để thu nhỏ", pct)
+                        } else if (mode == 1) {
                             val range = (height * 0.65f).coerceAtLeast(1f)
                             val delta = (downY - ev.y) / range
                             val b = (startVal + delta).coerceIn(0.01f, 1.0f)
@@ -1794,8 +1924,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(fs2xTask)
+                    val wasExitSwipe = mode == 6
+                    val pullDist = ev.y - downY
                     if (mode == 5) {
-                        setVideoPlaybackRate(1.0f)
+                        setVideoPlaybackRate(AppPrefs.getDefaultSpeed(this@MainActivity), false)
                     } else if (mode == 4) {
                         lastSentPanX = panX
                         lastSentPanY = panY
@@ -1804,6 +1936,9 @@ class MainActivity : AppCompatActivity() {
                     mode = 0
                     isPinching = false
                     scheduleHideHud()
+                    if (wasExitSwipe && ev.actionMasked == MotionEvent.ACTION_UP && pullDist > dp(64)) {
+                        leaveFullscreen()
+                    }
                 }
             }
             return true
@@ -1860,7 +1995,7 @@ class MainActivity : AppCompatActivity() {
         portrait2xTask = null
         if (holding2xPortrait) {
             holding2xPortrait = false
-            setVideoPlaybackRate(1.0f)
+            setVideoPlaybackRate(AppPrefs.getDefaultSpeed(this), false)
             speed2xBadge.visibility = View.GONE
         }
     }
@@ -1893,7 +2028,7 @@ class MainActivity : AppCompatActivity() {
                             holding2xPortrait = true
                             draggingVideo = false
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            setVideoPlaybackRate(2.0f)
+                            setVideoPlaybackRate(2.0f, true)
                             speed2xBadge.visibility = View.VISIBLE
                             speed2xBadge.bringToFront()
                         }
@@ -1929,6 +2064,9 @@ class MainActivity : AppCompatActivity() {
                     draggingVideo = false
                     if (dy > dp(65) && dy > dx * 1.35f) {
                         minimizePlayer()
+                    } else if (dy < -dp(55) && abs(dy) > dx * 1.35f && AppPrefs.isSwipeFullscreenEnabled(this)) {
+                        view.translationY = 0f
+                        enterFullscreenFromSwipe()
                     } else {
                         view.animate().translationY(0f).setDuration(140).withEndAction {
                             if (playerState == PlayerState.EXPANDED && !draggingVideo) pauseBrowseWebView()
@@ -2647,6 +2785,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         addToggleRow(
+            "Hiện số lượt Dislike",
+            "Hiển thị số lượt không thích ngay bên cạnh nút 👎",
+            AppPrefs.isShowDislikeEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setShowDislikeEnabled(this, on)
+            lastDislikeVideoId = ""
+            if (hasActiveVideo()) loadDislikeForUrl(currentWatchUrl)
+        }
+
+        addToggleRow(
+            "Tự lặp lại video (Auto-Loop)",
+            "Phát lặp vô hạn bài hát hiện tại & chặn hỏi tạm dừng",
+            AppPrefs.isAutoLoopEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setAutoLoopEnabled(this, on)
+            if (hasActiveVideo()) applyPlayerScripts(playerWebView, force = true)
+        }
+
+        addToggleRow(
             "Ưu tiên chất lượng HD (1080p)",
             "Tự chọn chất lượng cao nhất lên đến 1080p khi mở video",
             AppPrefs.isPreferHdEnabled(this),
@@ -2654,6 +2813,35 @@ class MainActivity : AppCompatActivity() {
         ) { on ->
             AppPrefs.setPreferHdEnabled(this, on)
             if (hasActiveVideo()) applyPlayerScripts(playerWebView, force = true)
+        }
+
+        addToggleRow(
+            "Tiết kiệm 4G & Pin khi phát nền",
+            "Tự hạ hình xuống 144p khi tắt màn hình, giữ nguyên tiếng",
+            AppPrefs.isAudioSaverBgEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setAudioSaverBgEnabled(this, on)
+            if (!on) setBackgroundAudioSaver(false)
+        }
+
+        addToggleRow(
+            "Ẩn thẻ gợi ý cuối video",
+            "Bỏ ô đề xuất che khung hình 15s cuối & nút mua sắm thừa",
+            AppPrefs.isHideEndScreenEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setHideEndScreenEnabled(this, on)
+            applyWebThemeLive(reloadBrowse = false, reloadPlayer = false)
+        }
+
+        addToggleRow(
+            "Vuốt lên/xuống Toàn màn hình",
+            "Vuốt lên trên video để phóng ngang, vuốt xuống giữa để thu nhỏ",
+            AppPrefs.isSwipeFullscreenEnabled(this),
+            divider = true
+        ) { on ->
+            AppPrefs.setSwipeFullscreenEnabled(this, on)
         }
 
         addToggleRow(
@@ -2676,12 +2864,132 @@ class MainActivity : AppCompatActivity() {
             "Cửa sổ nổi PiP",
             "Tự thu nhỏ video khi thoát ra màn hình chính",
             isPipEnabled(),
-            divider = false
+            divider = true
         ) { on ->
             setPipEnabled(on)
         }
 
+        addToggleRow(
+            "Chế độ Ẩn danh (Incognito)",
+            "Chặn ghi lịch sử xem/tìm kiếm mà vẫn giữ đăng nhập Google",
+            AppPrefs.isIncognitoEnabled(this),
+            divider = false
+        ) { on ->
+            setIncognitoMode(on)
+        }
+
         root.addView(settingsCard)
+
+        val speedTitle = sectionHeader("TỐC ĐỘ PHÁT MẶC ĐỊNH")
+        root.addView(speedTitle)
+        val speedBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(42)
+            ).apply { bottomMargin = dp(12) }
+        }
+        val speedOptions = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        val speedBtns = mutableListOf<Pair<Float, TextView>>()
+
+        val boostTitle = sectionHeader("KHUẾCH ĐẠI ÂM LƯỢNG (VOLUME BOOST)")
+        val boostBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(42)
+            ).apply { bottomMargin = dp(12) }
+        }
+        val boostOptions = listOf(100, 125, 150, 175, 200)
+        val boostBtns = mutableListOf<Pair<Int, TextView>>()
+
+        fun formatSpeed(sp: Float): String = when {
+            abs(sp - 1.0f) < 0.02f -> "1.0x"
+            abs(sp - 1.25f) < 0.02f -> "1.25x"
+            abs(sp - 1.5f) < 0.02f -> "1.5x"
+            abs(sp - 1.75f) < 0.02f -> "1.75x"
+            else -> "2.0x"
+        }
+
+        fun styleExtraBars() {
+            val light = isLightMode()
+            val accent = currentTheme.accentColor(light)
+            val onAccent = currentTheme.onAccentColor(light)
+            val secondaryTxt = secondaryTextCol()
+            val curSpeed = AppPrefs.getDefaultSpeed(this)
+            val curBoost = AppPrefs.getVolumeBoostPercent(this)
+            speedTitle.text = "TỐC ĐỘ PHÁT MẶC ĐỊNH • ${formatSpeed(curSpeed)}"
+            boostTitle.text = "KHUẾCH ĐẠI ÂM LƯỢNG • $curBoost%"
+            listOf(speedBar, boostBar).forEach { bar ->
+                bar.background = GradientDrawable().apply {
+                    setColor(themeCardBg())
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), hairlineCol())
+                }
+            }
+            speedBtns.forEach { (sp, tv) ->
+                val active = abs(sp - curSpeed) < 0.02f
+                tv.setTextColor(if (active) onAccent else secondaryTxt)
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (active) {
+                    GradientDrawable().apply {
+                        setColor(accent)
+                        cornerRadius = dp(11).toFloat()
+                    }
+                } else null
+            }
+            boostBtns.forEach { (pct, tv) ->
+                val active = pct == curBoost
+                tv.setTextColor(if (active) onAccent else secondaryTxt)
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (active) {
+                    GradientDrawable().apply {
+                        setColor(accent)
+                        cornerRadius = dp(11).toFloat()
+                    }
+                } else null
+            }
+        }
+
+        speedOptions.forEach { sp ->
+            val label = formatSpeed(sp)
+            val tv = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener {
+                    AppPrefs.setDefaultSpeed(this@MainActivity, sp)
+                    if (hasActiveVideo()) applyPlayerScripts(playerWebView, force = true)
+                    styleExtraBars()
+                }
+            }
+            speedBtns.add(Pair(sp, tv))
+            speedBar.addView(tv)
+        }
+        root.addView(speedBar)
+
+        root.addView(boostTitle)
+        boostOptions.forEach { pct ->
+            val tv = TextView(this).apply {
+                text = "$pct%"
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener {
+                    AppPrefs.setVolumeBoostPercent(this@MainActivity, pct)
+                    if (hasActiveVideo()) applyPlayerScripts(playerWebView, force = true)
+                    styleExtraBars()
+                }
+            }
+            boostBtns.add(Pair(pct, tv))
+            boostBar.addView(tv)
+        }
+        root.addView(boostBar)
 
         val sleepTitle = sectionHeader("HẸN GIỜ TẮT • ${sleepTimerSummary()}")
         root.addView(sleepTitle)
@@ -2754,7 +3062,11 @@ class MainActivity : AppCompatActivity() {
             sleepBtns.add(Pair(mins, tv))
             sleepBar.addView(tv)
         }
-        onSyncSleep = { styleSleepBar() }
+        onSyncSleep = {
+            styleExtraBars()
+            styleSleepBar()
+        }
+        styleExtraBars()
         styleSleepBar()
         root.addView(sleepBar)
 
@@ -2997,6 +3309,7 @@ class MainActivity : AppCompatActivity() {
                     if (url.contains("/watch")) {
                         currentWatchUrl = url
                         loadSponsorBlockForUrl(url)
+                        loadDislikeForUrl(url)
                         val newVid = videoIdFromUrl(url) ?: ""
                         if (newVid.isNotEmpty() && newVid != lastBgVideoId && (isInPip() || bgServiceRunning)) {
                             refreshPipAndNotification()
@@ -3069,7 +3382,8 @@ class MainActivity : AppCompatActivity() {
                 AppPrefs.isHideShorts(this),
                 currentMode,
                 currentTheme,
-                browseTopPadDp()
+                browseTopPadDp(),
+                AppPrefs.isHideEndScreenEnabled(this)
             ),
             null
         )
@@ -3098,20 +3412,53 @@ class MainActivity : AppCompatActivity() {
                 AppPrefs.isHideShorts(this),
                 currentMode,
                 currentTheme,
-                0
+                0,
+                AppPrefs.isHideEndScreenEnabled(this)
             ),
             null
         )
         val preferHd = AppPrefs.isPreferHdEnabled(this)
         val sbEnabled = AppPrefs.isSponsorBlockEnabled(this)
-        if (url.contains("/watch")) loadSponsorBlockForUrl(url)
+        val autoLoop = AppPrefs.isAutoLoopEnabled(this)
+        val defaultSpeedStr = String.format(Locale.US, "%.2f", AppPrefs.getDefaultSpeed(this))
+        val boostGainStr = String.format(Locale.US, "%.2f", AppPrefs.getVolumeBoostPercent(this) / 100.0)
+        if (url.contains("/watch")) {
+            loadSponsorBlockForUrl(url)
+            loadDislikeForUrl(url)
+        }
         val bridgeJs = "(function(){" +
             "window.__mochiPreferHd=$preferHd;" +
             "window.__mochiSbEnabled=$sbEnabled;" +
+            "window.__mochiAutoLoop=$autoLoop;" +
+            "window.__mochiDefaultSpeed=$defaultSpeedStr;" +
+            "window.__mochiBoostGain=$boostGainStr;" +
+            "window.__mochiSleepEnd=$sleepEndOfVideo;" +
             "window.__mochiUnmuteUntil=Date.now()+4500;" +
             "window.__mochiReadySentFor='';" +
+            "var renderDislike=function(){" +
+            "if(!window.__mochiDislikeEnabled||!window.__mochiDislikeText)return;" +
+            "var btn=document.querySelector('dislike-button-view-model button,ytm-segmented-like-dislike-button-renderer button[aria-label*=\"Dislike\" i],ytm-segmented-like-dislike-button-renderer button[aria-label*=\"không thích\" i],ytm-slim-video-action-bar-renderer button[aria-label*=\"Dislike\" i],ytm-slim-video-action-bar-renderer button[aria-label*=\"không thích\" i],button[aria-label*=\"Dislike this video\" i],button[aria-label*=\"không thích video\" i],button[aria-label*=\"싫어요\" i]');" +
+            "if(!btn)return;" +
+            "var sp=btn.querySelector('.mochi-dislike-count');" +
+            "if(!sp){sp=document.createElement('span');sp.className='mochi-dislike-count';btn.appendChild(sp);}" +
+            "if(sp.textContent!==window.__mochiDislikeText)sp.textContent=window.__mochiDislikeText;" +
+            "};" +
+            "window.__mochiRenderDislike=renderDislike;" +
+            "var applySpeedLoopBoost=function(v){" +
+            "if(!v)v=document.querySelector('video');if(!v)return;" +
+            "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+            "var isAd=mp&&(mp.classList.contains('ad-showing')||mp.classList.contains('ad-interrupting'));" +
+            "v.loop=!!(window.__mochiAutoLoop&&!window.__mochiSleepEnd);" +
+            "if(!isAd&&!window.__mochiHold2x){var ds=window.__mochiDefaultSpeed||1.0;if(Math.abs(v.playbackRate-ds)>0.02)v.playbackRate=ds;}" +
+            "var g=window.__mochiBoostGain||1.0;" +
+            "try{if(g>1.01||v.__mochiGainNode){" +
+            "if(!v.__mochiGainNode){var AC=window.AudioContext||window.webkitAudioContext;if(AC){var ctx=new AC();var src=ctx.createMediaElementSource(v);var comp=ctx.createDynamicsCompressor();comp.threshold.value=-12;comp.ratio.value=6;var gn=ctx.createGain();gn.gain.value=g;src.connect(comp);comp.connect(gn);gn.connect(ctx.destination);v.__mochiAudioCtx=ctx;v.__mochiGainNode=gn;}}" +
+            "if(v.__mochiGainNode)v.__mochiGainNode.gain.value=g;" +
+            "if(v.__mochiAudioCtx&&v.__mochiAudioCtx.state==='suspended')v.__mochiAudioCtx.resume().catch(function(){});" +
+            "}}catch(e){}};" +
+            "window.__mochiApplySpeedLoopBoost=applySpeedLoopBoost;" +
             "var applyPreferHd=function(){" +
-            "if(!window.__mochiPreferHd)return;" +
+            "if(!window.__mochiPreferHd||window.__mochiAudioSaver)return;" +
             "if(window.__mochiHdDoneFor===location.href)return;" +
             "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
             "if(!mp||typeof mp.getAvailableQualityLevels!=='function')return;" +
@@ -3192,27 +3539,28 @@ class MainActivity : AppCompatActivity() {
             "if((ok&&window.__mochiReadySentFor===location.href)||Date.now()>(window.__mochiUnmuteUntil||0)){" +
             "clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}},280);" +
             "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
-            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
+            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
             "window.addEventListener('resize',function(){if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});" +
             "document.addEventListener('click',function(){if(window.__mochiSyncPanelTop){setTimeout(window.__mochiSyncPanelTop,70);setTimeout(window.__mochiSyncPanelTop,260);setTimeout(window.__mochiSyncPanelTop,550);}},true);" +
-            "try{var moRaf=0;var mo=new MutationObserver(function(){if(moRaf)return;moRaf=requestAnimationFrame(function(){moRaf=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});});" +
+            "try{var moRaf=0;var mo=new MutationObserver(function(){if(moRaf)return;moRaf=requestAnimationFrame(function(){moRaf=0;if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();});});" +
             "if(document.body)mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['visibility','class','style']});}catch(e){}" +
             "var push=function(p){var t=document.title||'MochiTube';if(window.__mochiLastT===t&&window.__mochiLastP===p)return;window.__mochiLastT=t;window.__mochiLastP=p;if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(t,p);};" +
-            "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();var v=document.querySelector('video');if(!v)return;" +
+            "var bind=function(){if(window.__mochiViewHidden&&!window.__mochiInBg&&!window.__mochiInPip)return;if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiRenderDislike)window.__mochiRenderDislike();var v=document.querySelector('video');if(!v)return;" +
+            "if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);" +
             "if(!v.__mochiBound){v.__mochiBound=true;" +
-            "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
-            "v.addEventListener('playing',function(){window.__mochiReportAspect(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
-            "v.addEventListener('loadedmetadata',function(){window.__mochiReportAspect(v);if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();});" +
+            "v.addEventListener('play',function(){window.__mochiManualPause=false;window.__mochiReportAspect(v);if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
+            "v.addEventListener('playing',function(){window.__mochiReportAspect(v);if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();push(true);});" +
+            "v.addEventListener('loadedmetadata',function(){window.__mochiReportAspect(v);if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();});" +
             "v.addEventListener('loadeddata',function(){window.__mochiReportAspect(v);window.__mochiForceUnmute();window.__mochiNotifyReady();});" +
-            "v.addEventListener('canplay',function(){window.__mochiReportAspect(v);window.__mochiForceUnmute();if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();});" +
+            "v.addEventListener('canplay',function(){window.__mochiReportAspect(v);window.__mochiForceUnmute();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost(v);if(window.__mochiApplyHd)window.__mochiApplyHd();window.__mochiNotifyReady();});" +
             "v.addEventListener('volumechange',function(){if(Date.now()<(window.__mochiUnmuteUntil||0))window.__mochiForceUnmute();});" +
             "v.addEventListener('timeupdate',function(){if(!window.__mochiSbEnabled)return;var segs=window.__mochiSbSegments;if(!segs||!segs.length)return;var t=v.currentTime;var now=Date.now();if(now-(window.__mochiSbLastSkip||0)<2500)return;for(var k=0;k<segs.length;k++){var s=segs[k];if(t>=s[0]&&t<s[1]-0.4){window.__mochiSbLastSkip=now;v.currentTime=s[1];if(window.MochiBridge&&window.MochiBridge.onSponsorSkipped)window.MochiBridge.onSponsorSkipped(s[2]||'sponsor');break;}}});" +
-            "v.addEventListener('ended',function(){if(window.MochiBridge&&window.MochiBridge.onVideoEnded)window.MochiBridge.onVideoEnded();});" +
+            "v.addEventListener('ended',function(){if(window.__mochiAutoLoop&&!window.__mochiSleepEnd){v.currentTime=0;v.play().catch(function(){});return;}if(window.MochiBridge&&window.MochiBridge.onVideoEnded)window.MochiBridge.onVideoEnded();});" +
             "v.addEventListener('pause',function(){push(false);});}" +
             "window.__mochiReportAspect(v);" +
             "push(!v.paused);};" +
             "setInterval(bind,2500);bind();}" +
-            "unpinChips();syncPanelTop();forceUnmute();notifyReady();})();"
+            "unpinChips();syncPanelTop();renderDislike();applySpeedLoopBoost();forceUnmute();notifyReady();})();"
         view?.evaluateJavascript(bridgeJs, null)
     }
 
@@ -3248,7 +3596,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun shouldInterceptRequest(view: WebView?, req: WebResourceRequest?): WebResourceResponse? {
             val u = req?.url?.toString() ?: return null
-            if (adBlockEnabled && AdBlockScripts.isAdUrl(u)) {
+            if ((adBlockEnabled && AdBlockScripts.isAdUrl(u)) || (incognitoEnabled && AdBlockScripts.isHistoryUrl(u))) {
                 return WebResourceResponse("application/json", "utf-8", ByteArrayInputStream("{}".toByteArray()))
             }
             return super.shouldInterceptRequest(view, req)
@@ -3302,7 +3650,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun shouldInterceptRequest(view: WebView?, req: WebResourceRequest?): WebResourceResponse? {
             val u = req?.url?.toString() ?: return null
-            if (adBlockEnabled && AdBlockScripts.isAdUrl(u)) {
+            if ((adBlockEnabled && AdBlockScripts.isAdUrl(u)) || (incognitoEnabled && AdBlockScripts.isHistoryUrl(u))) {
                 return WebResourceResponse("application/json", "utf-8", ByteArrayInputStream("{}".toByteArray()))
             }
             return super.shouldInterceptRequest(view, req)
@@ -3587,10 +3935,18 @@ class MainActivity : AppCompatActivity() {
             playerWebView.onResume()
         }
         if (!isInPip()) {
+            setBackgroundAudioSaver(false)
             stopBgService()
             restoreUiForCurrentState()
         }
         UpdateChecker.resumePendingInstallIfAllowed(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (hasActiveVideo() && !isInPip() && !isFinishing) {
+            setBackgroundAudioSaver(true)
+        }
     }
 
     override fun onPause() {

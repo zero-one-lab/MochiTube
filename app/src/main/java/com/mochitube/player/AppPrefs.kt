@@ -74,6 +74,14 @@ object AppPrefs {
     private const val KEY_APPEARANCE = "appearance_mode"
     private const val KEY_SPONSORBLOCK = "sponsorblock_enabled"
     private const val KEY_PREFER_HD = "prefer_hd_enabled"
+    private const val KEY_SHOW_DISLIKE = "show_dislike_enabled"
+    private const val KEY_AUTO_LOOP = "auto_loop_enabled"
+    private const val KEY_DEFAULT_SPEED = "default_speed"
+    private const val KEY_AUDIO_SAVER_BG = "audio_saver_bg"
+    private const val KEY_VOLUME_BOOST = "volume_boost_pct"
+    private const val KEY_HIDE_ENDSCREEN = "hide_endscreen"
+    private const val KEY_SWIPE_FULLSCREEN = "swipe_fullscreen"
+    private const val KEY_INCOGNITO = "incognito_enabled"
 
     val THEMES: List<AppTheme> = listOf(
         AppTheme(
@@ -217,5 +225,77 @@ object AppPrefs {
     fun setPreferHdEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_PREFER_HD, enabled).apply()
+    }
+
+    fun isShowDislikeEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_DISLIKE, true)
+
+    fun setShowDislikeEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_SHOW_DISLIKE, enabled).apply()
+    }
+
+    fun isAutoLoopEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_LOOP, false)
+
+    fun setAutoLoopEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTO_LOOP, enabled).apply()
+    }
+
+    fun getDefaultSpeed(context: Context): Float =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat(KEY_DEFAULT_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+
+    fun setDefaultSpeed(context: Context, speed: Float) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putFloat(KEY_DEFAULT_SPEED, speed.coerceIn(0.5f, 2.0f)).apply()
+    }
+
+    fun isAudioSaverBgEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUDIO_SAVER_BG, true)
+
+    fun setAudioSaverBgEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUDIO_SAVER_BG, enabled).apply()
+    }
+
+    fun getVolumeBoostPercent(context: Context): Int =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_VOLUME_BOOST, 100).coerceIn(100, 200)
+
+    fun setVolumeBoostPercent(context: Context, pct: Int) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_VOLUME_BOOST, pct.coerceIn(100, 200)).apply()
+    }
+
+    fun isHideEndScreenEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_HIDE_ENDSCREEN, true)
+
+    fun setHideEndScreenEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_HIDE_ENDSCREEN, enabled).apply()
+    }
+
+    fun isSwipeFullscreenEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SWIPE_FULLSCREEN, true)
+
+    fun setSwipeFullscreenEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_SWIPE_FULLSCREEN, enabled).apply()
+    }
+
+    fun isIncognitoEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_INCOGNITO, false)
+
+    fun setIncognitoEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_INCOGNITO, enabled).apply()
     }
 }

@@ -19,9 +19,25 @@ object AdBlockScripts {
         "tpc.googlesyndication.com"
     )
 
+    private val historyUrlPatterns = listOf(
+        "/api/stats/watchtime",
+        "/api/stats/playback",
+        "/api/stats/qoe",
+        "/youtubei/v1/history",
+        "/youtubei/v1/log_event",
+        "s.youtube.com/api/stats"
+    )
+
     fun isAdUrl(url: String): Boolean {
         for (i in adUrlPatterns.indices) {
             if (url.contains(adUrlPatterns[i], ignoreCase = true)) return true
+        }
+        return false
+    }
+
+    fun isHistoryUrl(url: String): Boolean {
+        for (i in historyUrlPatterns.indices) {
+            if (url.contains(historyUrlPatterns[i], ignoreCase = true)) return true
         }
         return false
     }
@@ -31,7 +47,8 @@ object AdBlockScripts {
         hideShorts: Boolean,
         appearanceMode: AppearanceMode = AppearanceMode.DARK,
         theme: AppTheme = AppPrefs.THEMES.first(),
-        browseTopPadDp: Int = 0
+        browseTopPadDp: Int = 0,
+        hideEndScreen: Boolean = true
     ): String {
         val isLight = appearanceMode == AppearanceMode.LIGHT
         val bgColor = theme.surfaceHex(appearanceMode)
@@ -257,11 +274,29 @@ object AdBlockScripts {
             ""
         }
 
+        val endScreenRule = if (hideEndScreen) {
+            """
+            .ytp-ce-element, .ytm-ce-element, .ytp-endscreen-content, .ytp-ce-covering-overlay,
+            .ytp-ce-element-shadow, .ytp-ce-covering-image, .ytp-ce-expanding-image,
+            .ytp-cards-teaser, .ytp-cards-button, .iv-branding,
+            ytm-product-carousel-renderer, ytm-merch-shelf-renderer, ytm-shopping-carousel-renderer,
+            .ytp-suggested-action, .ytp-suggested-action-badge,
+            button[aria-label*="Thanks" i], button[aria-label*="Cảm ơn" i] {
+                display: none !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+            }
+            """.trimIndent()
+        } else {
+            ""
+        }
+
         return """
             (function() {
                 window.__mochiCfg = {
                     adBlock: $adBlockEnabled,
-                    hideShorts: $hideShorts
+                    hideShorts: $hideShorts,
+                    hideEndScreen: $hideEndScreen
                 };
                 try {
                     if ($isLight) {
@@ -391,10 +426,19 @@ object AdBlockScripts {
                     .ytp-swatch-background-color {
                         background-color: $accentHex !important;
                     }
+                    .mochi-dislike-count {
+                        font-size: 12px !important;
+                        font-weight: 600 !important;
+                        margin-left: 5px !important;
+                        line-height: 1 !important;
+                        color: $primaryTextHex !important;
+                        white-space: nowrap !important;
+                    }
                     $lightForceRules
                     ::-webkit-scrollbar { display: none !important; }
                     $adRule
                     $shortsRule
+                    $endScreenRule
                 `;
 
                 if (window.__mochiCoreReady) return;
@@ -468,8 +512,23 @@ object AdBlockScripts {
                         v.playbackRate = 16.0;
                     } else if (prevMuted !== null && v) {
                         v.muted = prevMuted;
-                        v.playbackRate = 1.0;
+                        v.playbackRate = window.__mochiDefaultSpeed || 1.0;
                         prevMuted = null;
+                    }
+                };
+                var stillWatchingRe = /(vẫn đang xem|continue watching|video paused|video đã tạm dừng|계속 시청)/i;
+                var dismissStillWatching = function() {
+                    var dlgs = document.querySelectorAll('yt-confirm-dialog-renderer, ytm-confirm-dialog-renderer, tp-yt-paper-dialog, yt-dialog-view-model');
+                    for (var d = 0; d < dlgs.length; d++) {
+                        var el = dlgs[d];
+                        if (!el || el.offsetHeight === 0) continue;
+                        var txt = (el.textContent || '');
+                        if (stillWatchingRe.test(txt)) {
+                            var okBtn = el.querySelector('#confirm-button button, button[aria-label*="Có" i], button[aria-label*="Yes" i], button[aria-label*="Tiếp tục" i], button[aria-label*="Continue" i], yt-button-renderer:last-of-type button, button:last-of-type');
+                            if (okBtn) { try { okBtn.click(); } catch (e) {} }
+                            var v = document.querySelector('video');
+                            if (v && v.paused && !window.__mochiManualPause) { v.play().catch(function(){}); }
+                        }
                     }
                 };
                 try {
@@ -498,6 +557,7 @@ object AdBlockScripts {
                         skipVideoAd();
                         if (!window.__mochiInBg && !window.__mochiInPip) hideFeedAds();
                     }
+                    dismissStillWatching();
 
                     if (window.__mochiInBg || window.__mochiInPip) return;
 
