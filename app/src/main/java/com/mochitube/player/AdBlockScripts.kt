@@ -354,6 +354,7 @@ object AdBlockScripts {
                     }
                     html, body {
                         overscroll-behavior-y: contain !important;
+                        overflow-x: hidden !important;
                         -webkit-tap-highlight-color: transparent !important;
                     }
                     ytm-app, #app, .page-container {
@@ -371,6 +372,14 @@ object AdBlockScripts {
                     .feed-filter-chip-bar-renderer {
                         position: relative !important;
                         top: auto !important;
+                        width: 100vw !important;
+                        max-width: 100vw !important;
+                        margin-left: calc(50% - 50vw) !important;
+                        margin-right: calc(50% - 50vw) !important;
+                        padding-left: 0 !important;
+                        padding-right: 0 !important;
+                        box-sizing: border-box !important;
+                        overflow: visible !important;
                         background-color: $bgColor !important;
                         border-bottom: 1px solid $dividerColor !important;
                     }
@@ -378,8 +387,39 @@ object AdBlockScripts {
                     .chip-bar-wrapper {
                         position: relative !important;
                         top: auto !important;
+                        width: 100% !important;
+                        max-width: 100% !important;
+                        margin-left: 0 !important;
+                        margin-right: 0 !important;
+                        padding-left: 0 !important;
+                        padding-right: 0 !important;
                         background-color: transparent !important;
                         border-bottom: none !important;
+                    }
+                    ytm-feed-filter-chip-bar-renderer .chip-bar-contents,
+                    ytm-feed-filter-chip-bar-renderer iron-selector,
+                    ytm-feed-filter-chip-bar-renderer .chip-bar-scroll-container {
+                        padding-left: 12px !important;
+                        padding-right: 12px !important;
+                        margin-left: 0 !important;
+                        margin-right: 0 !important;
+                        max-width: 100vw !important;
+                        box-sizing: border-box !important;
+                    }
+                    ytm-feed-filter-chip-bar-renderer::before,
+                    ytm-feed-filter-chip-bar-renderer::after,
+                    ytm-feed-filter-chip-bar-renderer [class*="fade"],
+                    ytm-feed-filter-chip-bar-renderer [class*="scrim"],
+                    ytm-feed-filter-chip-bar-renderer [class*="gradient"] {
+                        display: none !important;
+                        background: transparent !important;
+                    }
+                    ytm-browse .rich-grid-sticky-header,
+                    ytm-browse .sticky-header,
+                    ytm-browse ytm-feed-filter-chip-bar-renderer,
+                    ytm-browse ytm-rich-grid-renderer,
+                    ytm-browse ytm-section-list-renderer {
+                        overflow-x: visible !important;
                     }
                     .chip-bar-spacer,
                     ytm-feed-filter-chip-bar-renderer + ytm-rich-grid-renderer,
@@ -738,6 +778,23 @@ object AdBlockScripts {
                             links[i].setAttribute('data-mochi-chk', '1');
                             var card = links[i].closest('ytm-reel-shelf-renderer, ytm-rich-section-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer');
                             if (card && card.style.display !== 'none') card.style.display = 'none';
+                        }
+                    }
+                    var chipBar = document.querySelector('ytm-feed-filter-chip-bar-renderer');
+                    if (chipBar && !chipBar.__mochiFullBleed) {
+                        chipBar.__mochiFullBleed = true;
+                        var cp = chipBar.parentElement;
+                        for (var k = 0; k < 3 && cp && cp !== document.body; k++) {
+                            if (cp.offsetHeight > 0 && cp.offsetHeight < 96) {
+                                cp.style.setProperty('padding-left', '0', 'important');
+                                cp.style.setProperty('padding-right', '0', 'important');
+                                cp.style.setProperty('margin-left', '0', 'important');
+                                cp.style.setProperty('margin-right', '0', 'important');
+                                cp.style.setProperty('overflow', 'visible', 'important');
+                                cp.style.setProperty('width', '100%', 'important');
+                                cp.style.setProperty('max-width', '100%', 'important');
+                            }
+                            cp = cp.parentElement;
                         }
                     }
                 };
