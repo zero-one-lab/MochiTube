@@ -9,10 +9,12 @@ import java.util.concurrent.Executors
 
 object ReturnDislikeClient {
 
+    data class VoteCounts(val likes: String, val dislikes: String)
+
     private val executor = Executors.newSingleThreadExecutor()
     private val cacheLock = Any()
-    private val cache = object : LinkedHashMap<String, String>(48, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 50
+    private val cache = object : LinkedHashMap<String, VoteCounts>(48, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VoteCounts>?): Boolean = size > 50
     }
 
     private fun formatCount(n: Long): String = when {
@@ -24,9 +26,9 @@ object ReturnDislikeClient {
         else -> "${n / 1_000_000L}Tr"
     }
 
-    fun fetchDislikeLabel(videoId: String, onResult: (String) -> Unit) {
+    fun fetchVotes(videoId: String, onResult: (VoteCounts) -> Unit) {
         if (videoId.isBlank() || videoId.length < 6) {
-            onResult("")
+            onResult(VoteCounts("", ""))
             return
         }
         synchronized(cacheLock) {
@@ -36,7 +38,7 @@ object ReturnDislikeClient {
             }
         }
         executor.execute {
-            val label = try {
+            val votes = try {
                 val vid = URLEncoder.encode(videoId, "UTF-8")
                 val endpoint = "https://returnyoutubedislikeapi.com/votes?videoId=$vid"
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -49,19 +51,22 @@ object ReturnDislikeClient {
                 if (code == HttpURLConnection.HTTP_OK) {
                     val raw = conn.inputStream.bufferedReader().use { it.readText() }
                     conn.disconnect()
-                    val count = JSONObject(raw).optLong("dislikes", -1L)
-                    formatCount(count)
+                    val obj = JSONObject(raw)
+                    VoteCounts(
+                        likes = formatCount(obj.optLong("likes", -1L)),
+                        dislikes = formatCount(obj.optLong("dislikes", -1L))
+                    )
                 } else {
                     conn.disconnect()
-                    ""
+                    VoteCounts("", "")
                 }
             } catch (_: Exception) {
-                ""
+                VoteCounts("", "")
             }
             synchronized(cacheLock) {
-                cache[videoId] = label
+                cache[videoId] = votes
             }
-            onResult(label)
+            onResult(votes)
         }
     }
 }

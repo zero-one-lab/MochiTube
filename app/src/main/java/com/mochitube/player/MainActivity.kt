@@ -670,7 +670,9 @@ class MainActivity : AppCompatActivity() {
         val vid = videoIdFromUrl(url) ?: return
         if (!AppPrefs.isShowDislikeEnabled(this)) {
             playerWebView.evaluateJavascript(
-                "(function(){window.__mochiDislikeEnabled=false;window.__mochiDislikeText='';document.querySelectorAll('.mochi-dislike-count').forEach(function(e){e.remove();});})();",
+                "(function(){window.__mochiDislikeEnabled=false;window.__mochiLikeText='';window.__mochiDislikeText='';" +
+                    "document.querySelectorAll('.mochi-vote-count,.mochi-dislike-count,.mochi-row-break').forEach(function(e){e.remove();});" +
+                    "document.querySelectorAll('.mochi-like-dislike-pill,.mochi-vote-btn,.mochi-like-btn,.mochi-watch-action-row,.mochi-action-bar-full').forEach(function(e){e.classList.remove('mochi-like-dislike-pill','mochi-vote-btn','mochi-like-btn','mochi-watch-action-row','mochi-action-bar-full');});})();",
                 null
             )
             return
@@ -678,16 +680,17 @@ class MainActivity : AppCompatActivity() {
         if (vid == lastDislikeVideoId) return
         lastDislikeVideoId = vid
         playerWebView.evaluateJavascript(
-            "(function(){window.__mochiDislikeEnabled=true;window.__mochiDislikeVid='$vid';window.__mochiDislikeText='';})();",
+            "(function(){window.__mochiDislikeEnabled=true;window.__mochiDislikeVid='$vid';window.__mochiLikeText='';window.__mochiDislikeText='';})();",
             null
         )
-        ReturnDislikeClient.fetchDislikeLabel(vid) { label ->
+        ReturnDislikeClient.fetchVotes(vid) { votes ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (videoIdFromUrl(currentWatchUrl) == vid || lastDislikeVideoId == vid) {
-                    val safe = label.replace("'", "")
+                    val safeLikes = votes.likes.replace("'", "")
+                    val safeDislikes = votes.dislikes.replace("'", "")
                     playerWebView.evaluateJavascript(
-                        "(function(){window.__mochiDislikeEnabled=true;window.__mochiDislikeVid='$vid';window.__mochiDislikeText='$safe';if(window.__mochiRenderDislike)window.__mochiRenderDislike();})();",
+                        "(function(){window.__mochiDislikeEnabled=true;window.__mochiDislikeVid='$vid';window.__mochiLikeText='$safeLikes';window.__mochiDislikeText='$safeDislikes';if(window.__mochiRenderDislike)window.__mochiRenderDislike();})();",
                         null
                     )
                 }
@@ -2785,8 +2788,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         addToggleRow(
-            "Hiện số lượt Dislike",
-            "Hiển thị số lượt không thích ngay bên cạnh nút 👎",
+            "Hiện số lượt Like & Dislike",
+            "Sắp xếp cụm 👍 | 👎 thành thanh gọn hiển thị đủ cả 2 số",
             AppPrefs.isShowDislikeEnabled(this),
             divider = true
         ) { on ->
@@ -3435,13 +3438,65 @@ class MainActivity : AppCompatActivity() {
             "window.__mochiSleepEnd=$sleepEndOfVideo;" +
             "window.__mochiUnmuteUntil=Date.now()+4500;" +
             "window.__mochiReadySentFor='';" +
+            "var fmtVote=function(n){" +
+            "if(!n||n<=0)return '';" +
+            "if(n<1000)return String(n);" +
+            "if(n<10000)return (n/1000).toFixed(1).replace('.0','')+'N';" +
+            "if(n<1000000)return Math.floor(n/1000)+'N';" +
+            "if(n<10000000)return (n/1000000).toFixed(1).replace('.0','')+'Tr';" +
+            "return Math.floor(n/1000000)+'Tr';};" +
             "var renderDislike=function(){" +
-            "if(!window.__mochiDislikeEnabled||!window.__mochiDislikeText)return;" +
-            "var btn=document.querySelector('dislike-button-view-model button,ytm-segmented-like-dislike-button-renderer button[aria-label*=\"Dislike\" i],ytm-segmented-like-dislike-button-renderer button[aria-label*=\"không thích\" i],ytm-slim-video-action-bar-renderer button[aria-label*=\"Dislike\" i],ytm-slim-video-action-bar-renderer button[aria-label*=\"không thích\" i],button[aria-label*=\"Dislike this video\" i],button[aria-label*=\"không thích video\" i],button[aria-label*=\"싫어요\" i]');" +
-            "if(!btn)return;" +
-            "var sp=btn.querySelector('.mochi-dislike-count');" +
-            "if(!sp){sp=document.createElement('span');sp.className='mochi-dislike-count';btn.appendChild(sp);}" +
-            "if(sp.textContent!==window.__mochiDislikeText)sp.textContent=window.__mochiDislikeText;" +
+            "if(!window.__mochiDislikeEnabled)return;" +
+            "var isWatchBtn=function(b){return b&&!b.closest('ytm-comment-renderer,ytm-engagement-panel-section-list-renderer,#player-container-id');};" +
+            "var dBtn=null;" +
+            "var dList=document.querySelectorAll('dislike-button-view-model button,button[aria-label*=\"không thích\" i],button[aria-label*=\"Dislike\" i],button[aria-label*=\"싫어요\" i]');" +
+            "for(var di=0;di<dList.length;di++){if(isWatchBtn(dList[di])){dBtn=dList[di];break;}}" +
+            "var lBtn=null;" +
+            "var lList=document.querySelectorAll('like-button-view-model button,ytm-segmented-like-dislike-button-renderer button,toggle-button-view-model button,button[aria-label*=\"Thích\" i],button[aria-label*=\"like\" i],button[aria-label*=\"좋아요\" i]');" +
+            "for(var li=0;li<lList.length;li++){" +
+            "var lb=lList[li];if(!isWatchBtn(lb)||lb===dBtn)continue;" +
+            "var al=(lb.getAttribute('aria-label')||'').toLowerCase();" +
+            "if(al.indexOf('dislike')!==-1||al.indexOf('không thích')!==-1||al.indexOf('싫어요')!==-1)continue;" +
+            "if(lb.closest('like-button-view-model')||al.indexOf('thích')!==-1||al.indexOf('like')!==-1||al.indexOf('좋아요')!==-1){lBtn=lb;break;}}" +
+            "if(!dBtn&&!lBtn)return;" +
+            "var likeTxt='';" +
+            "if(lBtn){" +
+            "var rawClone=lBtn.cloneNode(true);" +
+            "rawClone.querySelectorAll('.mochi-vote-count').forEach(function(x){x.remove();});" +
+            "var nativeTxt=(rawClone.textContent||'').trim();" +
+            "if(!nativeTxt){" +
+            "var lal=lBtn.getAttribute('aria-label')||'';" +
+            "var m=lal.match(/(\\d[\\d.,\\s]*)/);" +
+            "if(m){var num=parseInt(m[1].replace(/[^\\d]/g,''),10);if(num>0)likeTxt=fmtVote(num);}" +
+            "if(!likeTxt)likeTxt=window.__mochiLikeText||'';" +
+            "}" +
+            "lBtn.classList.add('mochi-vote-btn','mochi-like-btn');" +
+            "var lsp=lBtn.querySelector('.mochi-like-count');" +
+            "if(likeTxt){if(!lsp){lsp=document.createElement('span');lsp.className='mochi-vote-count mochi-like-count';lBtn.appendChild(lsp);}if(lsp.textContent!==likeTxt)lsp.textContent=likeTxt;}" +
+            "else if(lsp){lsp.remove();}" +
+            "}" +
+            "if(dBtn){" +
+            "dBtn.classList.add('mochi-vote-btn');" +
+            "var dTxt=window.__mochiDislikeText||'';" +
+            "var dsp=dBtn.querySelector('.mochi-dislike-count');" +
+            "if(dTxt){if(!dsp){dsp=document.createElement('span');dsp.className='mochi-vote-count mochi-dislike-count';dBtn.appendChild(dsp);}if(dsp.textContent!==dTxt)dsp.textContent=dTxt;}" +
+            "else if(dsp){dsp.remove();}" +
+            "}" +
+            "if(lBtn&&dBtn){" +
+            "var seg=lBtn.closest('ytm-segmented-like-dislike-button-renderer,segmented-like-dislike-button-view-model');" +
+            "if(!seg){var p=lBtn.parentElement;for(var h=0;h<5&&p&&p!==document.body;h++){if(p.contains(dBtn)){seg=p;break;}p=p.parentElement;}}" +
+            "if(seg){" +
+            "seg.classList.add('mochi-like-dislike-pill');" +
+            "var row=seg.parentElement;var child=seg;" +
+            "for(var r=0;r<4&&row&&row!==document.body;r++){" +
+            "if(row.querySelector('subscribe-button-view-model,ytm-subscribe-button-renderer,button[aria-label*=\"Đăng ký\" i],button[aria-label*=\"Đã đăng ký\" i],button[aria-label*=\"Subscribe\" i]')){" +
+            "row.classList.add('mochi-watch-action-row');" +
+            "if(child===seg){" +
+            "var prev=child.previousElementSibling;" +
+            "if(!prev||!prev.classList.contains('mochi-row-break')){var br=document.createElement('div');br.className='mochi-row-break';row.insertBefore(br,child);}" +
+            "}else{child.classList.add('mochi-action-bar-full');}" +
+            "break;}" +
+            "child=row;row=row.parentElement;}}}" +
             "};" +
             "window.__mochiRenderDislike=renderDislike;" +
             "var applySpeedLoopBoost=function(v){" +

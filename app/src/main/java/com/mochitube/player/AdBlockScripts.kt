@@ -426,13 +426,97 @@ object AdBlockScripts {
                     .ytp-swatch-background-color {
                         background-color: $accentHex !important;
                     }
+                    .mochi-like-dislike-pill {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        flex-wrap: nowrap !important;
+                        width: auto !important;
+                        min-width: max-content !important;
+                        max-width: none !important;
+                        height: 36px !important;
+                        border-radius: 999px !important;
+                        background-color: $subtleLayerHex !important;
+                        border: 1px solid $borderColor !important;
+                        padding: 0 2px !important;
+                        margin: 0 !important;
+                        flex-shrink: 0 !important;
+                        overflow: visible !important;
+                    }
+                    .mochi-like-dislike-pill > *,
+                    .mochi-like-dislike-pill like-button-view-model,
+                    .mochi-like-dislike-pill dislike-button-view-model,
+                    .mochi-like-dislike-pill toggle-button-view-model,
+                    .mochi-like-dislike-pill button-view-model {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        width: auto !important;
+                        min-width: auto !important;
+                        max-width: none !important;
+                        flex-shrink: 0 !important;
+                        overflow: visible !important;
+                    }
+                    .mochi-vote-btn {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        width: auto !important;
+                        min-width: auto !important;
+                        max-width: none !important;
+                        height: 34px !important;
+                        padding: 0 11px !important;
+                        gap: 5px !important;
+                        margin: 0 !important;
+                        background: transparent !important;
+                        border: none !important;
+                        border-radius: 999px !important;
+                        flex-shrink: 0 !important;
+                        overflow: visible !important;
+                        position: relative !important;
+                    }
+                    .mochi-like-btn::after {
+                        content: "" !important;
+                        position: absolute !important;
+                        right: 0 !important;
+                        top: 8px !important;
+                        bottom: 8px !important;
+                        width: 1px !important;
+                        background-color: $outlineHex !important;
+                    }
+                    .mochi-vote-count,
                     .mochi-dislike-count {
-                        font-size: 12px !important;
+                        font-size: 12.5px !important;
                         font-weight: 600 !important;
-                        margin-left: 5px !important;
                         line-height: 1 !important;
                         color: $primaryTextHex !important;
                         white-space: nowrap !important;
+                        display: inline-block !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .mochi-watch-action-row {
+                        display: flex !important;
+                        flex-wrap: wrap !important;
+                        align-items: center !important;
+                        row-gap: 10px !important;
+                        column-gap: 10px !important;
+                        overflow: visible !important;
+                    }
+                    .mochi-row-break {
+                        flex-basis: 100% !important;
+                        width: 100% !important;
+                        height: 0 !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        pointer-events: none !important;
+                    }
+                    .mochi-action-bar-full {
+                        flex: 1 0 100% !important;
+                        width: 100% !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 10px !important;
+                        overflow-x: auto !important;
+                        padding-top: 2px !important;
                     }
                     $lightForceRules
                     ::-webkit-scrollbar { display: none !important; }
