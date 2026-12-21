@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
         /** Trang nhẹ dùng để làm nóng player; không bao giờ được mở ở WebView duyệt video. */
         private const val PREWARM_URL = "https://m.youtube.com/results"
         private const val REFRESH_TIMEOUT_MS = 10_000L
+        private val LIVE_VIDEO_ID = Regex("[A-Za-z0-9_-]{6,20}")
     }
 
     private enum class PlayerState { HIDDEN, EXPANDED, MINI }
@@ -222,6 +223,9 @@ class MainActivity : AppCompatActivity() {
     private var savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var waitingMicRequest: PermissionRequest? = null
     private var settingsSheet: BottomSheetDialog? = null
+    private var liveChatPanel: LinearLayout? = null
+    private var liveChatWebView: WebView? = null
+    private var liveChatVideoId = ""
 
     private var touchStartX = 0f
     private var touchStartY = 0f
@@ -979,6 +983,7 @@ class MainActivity : AppCompatActivity() {
             }
             PlayerState.EXPANDED -> {
                 if (!waitingPlayerReveal) hidePlayerLoadingMaskImmediate()
+                liveChatPanel?.visibility = View.VISIBLE
                 miniBar.visibility = View.GONE
                 playerWebView.translationY = 0f
                 playerWebView.elevation = 0f
@@ -1167,8 +1172,112 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Trang chat chỉ hoạt động với trình duyệt desktop; giữ đúng phiên bản Chrome của WebView. */
+    private fun desktopUserAgent(): String {
+        val chrome = Regex("Chrome/[\\d.]+").find(playerWebView.settings.userAgentString)?.value ?: "Chrome/130.0.0.0"
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showLiveChat(videoId: String, playerBottomCss: Int) {
+        if (playerState != PlayerState.EXPANDED || fullScreenView != null || isInPip()) return
+        if (liveChatPanel != null && liveChatVideoId == videoId) return
+        closeLiveChat()
+        liveChatVideoId = videoId
+
+        val maxTop = (rootFrame.height * 0.6f).toInt().coerceAtLeast(0)
+        val top = (sysTopPx + dp(playerBottomCss.coerceAtLeast(0))).coerceAtMost(maxTop)
+
+        val title = TextView(this).apply {
+            text = "🔴 Trò chuyện trực tiếp"
+            setTextColor(primaryTextCol())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(primaryTextCol())
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Đóng trò chuyện"
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setOnClickListener { closeLiveChat() }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(6), 0)
+            setBackgroundColor(themeCardBg())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
+            addView(title)
+            addView(closeBtn)
+        }
+        val web = WebView(this).apply {
+            setBackgroundColor(themeBg())
+            configureWebSettings(settings)
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
+            settings.userAgentString = desktopUserAgent()
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            webViewClient = buildLiveChatWebClient()
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            elevation = dp(8).toFloat()
+            setBackgroundColor(themeBg())
+            layoutParams = fullLp().apply { topMargin = top }
+            addView(header)
+            addView(web)
+        }
+        liveChatPanel = panel
+        liveChatWebView = web
+        rootFrame.addView(panel)
+        val dark = if (isLightMode()) 0 else 1
+        web.loadUrl("https://www.youtube.com/live_chat?is_popout=1&v=$videoId&dark_theme=$dark")
+    }
+
+    private fun closeLiveChat() {
+        val panel = liveChatPanel ?: return
+        val web = liveChatWebView
+        liveChatPanel = null
+        liveChatWebView = null
+        liveChatVideoId = ""
+        rootFrame.removeView(panel)
+        panel.removeAllViews()
+        web?.destroy()
+    }
+
+    private fun buildLiveChatWebClient(): WebViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+            val uri = req?.url ?: return false
+            if (!req.isForMainFrame) return false
+            val host = uri.host.orEmpty()
+            if (host.endsWith("youtube.com") && uri.path.orEmpty().startsWith("/live_chat")) return false
+            val scheme = uri.scheme?.lowercase(Locale.US)
+            if (scheme != "http" && scheme != "https") return true
+            if (!req.hasGesture()) return true
+            val target = uri.toString()
+            when {
+                host == "accounts.google.com" || isBrowseRoute(target) ->
+                    openBrowseUrlFromPlayer(normalizeYoutubeUrl(target) ?: target)
+                isWatchLikeUrl(target) && host.endsWith("youtube.com") ->
+                    openVideoInPlayer(normalizeYoutubeUrl(target) ?: target)
+                else -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
+            return true
+        }
+
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            runOnUiThread { if (view === liveChatWebView) closeLiveChat() }
+            return true
+        }
+    }
+
     private fun openVideoInPlayer(url: String) {
         hideSearchBar()
+        closeLiveChat()
         val newId = videoIdFromUrl(url)
         val curId = videoIdFromUrl(currentWatchUrl)
         if (playerState == PlayerState.MINI && !newId.isNullOrEmpty() && newId == curId) {
@@ -1318,6 +1427,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun minimizePlayer() {
         if (playerState != PlayerState.EXPANDED) return
+        closeLiveChat()
         hidePlayerLoadingMaskImmediate()
         playerState = PlayerState.MINI
         resumeBrowseWebView()
@@ -1338,6 +1448,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePlayer() {
+        closeLiveChat()
         cancelNavFallback()
         hidePlayerLoadingMaskImmediate()
         playerState = PlayerState.HIDDEN
@@ -1524,69 +1635,14 @@ class MainActivity : AppCompatActivity() {
         private var lastPanTouchX = 0f
         private var lastPanTouchY = 0f
         private var isPinching = false
-        private var isScreenLocked = false
         private val fs2xTask = Runnable {
-            if (mode == 0 && !isPinching && !isScreenLocked) {
+            if (mode == 0 && !isPinching) {
                 mode = 5
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 setVideoPlaybackRate(2.0f, true)
                 showHud("⏩ Tua nhanh 2.0x", 1f)
             }
         }
-        private val lockBtn = TextView(ctx).apply {
-            text = "🔓"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            elevation = dp(14).toFloat()
-            minWidth = dp(42)
-            minHeight = dp(38)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC14141C"))
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#3DFFFFFF"))
-            }
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
-            ).apply {
-                topMargin = dp(20)
-                rightMargin = dp(24)
-            }
-            setOnClickListener {
-                isScreenLocked = !isScreenLocked
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                if (isScreenLocked) {
-                    text = "🔒 Mở khóa"
-                    showHud("🔒 Đã khóa cảm ứng", 1f)
-                } else {
-                    text = "🔓"
-                    showHud("🔓 Đã mở khóa cảm ứng", 0f)
-                }
-                scheduleHideHud()
-                showLockBtn()
-            }
-        }
-        private val hideLockBtnTask = Runnable {
-            lockBtn.animate().alpha(0f).setDuration(200).withEndAction { lockBtn.visibility = View.GONE }.start()
-        }
-
-        fun isLocked(): Boolean = isScreenLocked
-
-        fun showLockBtn() {
-            removeCallbacks(hideLockBtnTask)
-            lockBtn.animate().cancel()
-            lockBtn.text = if (isScreenLocked) "🔒 Mở khóa" else "🔓"
-            lockBtn.alpha = 1f
-            lockBtn.visibility = View.VISIBLE
-            lockBtn.bringToFront()
-            postDelayed(hideLockBtnTask, 2800)
-        }
-
         private val hudLabel = TextView(ctx).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -1804,17 +1860,13 @@ class MainActivity : AppCompatActivity() {
 
         fun attachHudOverlay() {
             if (hudBox.parent == null) addView(hudBox)
-            if (lockBtn.parent == null) addView(lockBtn)
             hudBox.bringToFront()
-            lockBtn.bringToFront()
         }
 
         fun resetZoom() {
             removeCallbacks(hideHudTask)
-            removeCallbacks(hideLockBtnTask)
             removeCallbacks(fs2xTask)
             if (mode == 5) setVideoPlaybackRate(1.0f)
-            isScreenLocked = false
             mode = 0
             currentZoom = 1.0f
             virtualZoom = 1.04f
@@ -1857,36 +1909,12 @@ class MainActivity : AppCompatActivity() {
             postDelayed(hideHudTask, 700)
         }
 
-        private fun isTouchOnLockBtn(ev: MotionEvent): Boolean {
-            if (lockBtn.visibility != View.VISIBLE) return false
-            val pad = dp(8)
-            return ev.x >= (lockBtn.left - pad) && ev.x <= (lockBtn.right + pad) &&
-                ev.y >= (lockBtn.top - pad) && ev.y <= (lockBtn.bottom + pad)
-        }
-
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            if (isTouchOnLockBtn(ev)) {
-                removeCallbacks(fs2xTask)
-                return super.dispatchTouchEvent(ev)
-            }
-            if (isScreenLocked) {
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                    showLockBtn()
-                    showHud("🔒 Đã khóa • Bấm nút góc trên phải để mở", 1f)
-                    scheduleHideHud()
-                }
-                return true
-            }
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.pointerCount == 1) {
-                showLockBtn()
-            }
             scaleDetector.onTouchEvent(ev)
             return super.dispatchTouchEvent(ev)
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            if (isTouchOnLockBtn(ev)) return false
-            if (isScreenLocked) return true
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     mode = 0
@@ -1898,7 +1926,7 @@ class MainActivity : AppCompatActivity() {
                     lastAppliedVol = -1
                     removeCallbacks(fs2xTask)
                     val safeY = downY > dp(42) && downY < (height - dp(56))
-                    if (safeY && !isTouchOnLockBtn(ev)) {
+                    if (safeY) {
                         postDelayed(fs2xTask, 420)
                     }
                 }
@@ -1979,7 +2007,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
-            if (isScreenLocked) return true
             when (ev.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount >= 2) {
                     removeCallbacks(fs2xTask)
@@ -3246,7 +3273,7 @@ class MainActivity : AppCompatActivity() {
         val js = if (active) {
             "(function(){window.__mochiInPip=$pipFlag;window.__mochiInMini=$miniFlag;window.scrollTo(0,0);" +
                 "var s=document.getElementById('mochi-pip-css');if(!s){s=document.createElement('style');s.id='mochi-pip-css';(document.head||document.documentElement).appendChild(s);}" +
-                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar,ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,.bottom-sheet-media-menu-item,tp-yt-paper-dialog,.dialog-container,.ytp-settings-menu,.ytp-popup,ytm-engagement-panel-section-list-renderer,#mochi-livechat-panel{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
+                "s.textContent='html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;}ytm-single-column-watch-next-results-renderer,ytm-watch-below-the-player,ytm-item-section-renderer,.player-controls-overlay,.player-controls-content,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytm-autonav-bar,ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,.bottom-sheet-media-menu-item,tp-yt-paper-dialog,.dialog-container,.ytp-settings-menu,.ytp-popup,ytm-engagement-panel-section-list-renderer{display:none!important;}#player-container-id{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:#000!important;z-index:99999!important;}#player-container-id .player-container,#player,#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important;}';})();"
         } else {
             "(function(){window.__mochiInPip=false;window.__mochiInMini=false;window.__mochiInBg=false;var s=document.getElementById('mochi-pip-css');if(s)s.remove();window.dispatchEvent(new Event('resize'));})();"
         }
@@ -3290,6 +3317,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openVideo(url: String) {
             if (url.startsWith("http")) runOnUiThread { openVideoInPlayer(url) }
+        }
+
+        @JavascriptInterface
+        fun openLiveChat(videoId: String, playerBottomCss: Int) {
+            if (!isPlayer || !LIVE_VIDEO_ID.matches(videoId)) return
+            runOnUiThread { showLiveChat(videoId, playerBottomCss) }
         }
 
         @JavascriptInterface
@@ -3369,6 +3402,7 @@ class MainActivity : AppCompatActivity() {
                         loadSponsorBlockForUrl(url)
                         loadDislikeForUrl(url)
                         val newVid = videoIdFromUrl(url) ?: ""
+                        if (newVid.isNotEmpty() && liveChatPanel != null && newVid != liveChatVideoId) closeLiveChat()
                         if (newVid.isNotEmpty() && newVid != lastBgVideoId && (isInPip() || bgServiceRunning)) {
                             refreshPipAndNotification()
                         }
@@ -3493,7 +3527,6 @@ class MainActivity : AppCompatActivity() {
         val showDislike = AppPrefs.isShowDislikeEnabled(this)
         val autoLoop = AppPrefs.isAutoLoopEnabled(this)
         val stableVol = AppPrefs.isStableVolumeEnabled(this)
-        val darkThemeFlag = if (isLightMode()) 0 else 1
         val defaultSpeedStr = String.format(Locale.US, "%.2f", AppPrefs.getDefaultSpeed(this))
         val boostGainStr = String.format(Locale.US, "%.2f", AppPrefs.getVolumeBoostPercent(this) / 100.0)
         if (isWatchLikeUrl(url)) {
@@ -3509,7 +3542,6 @@ class MainActivity : AppCompatActivity() {
                 "window.__mochiDislikeEnabled=$showDislike;" +
                 "window.__mochiAutoLoop=$autoLoop;" +
                 "window.__mochiStableVol=$stableVol;" +
-                "window.__mochiDarkFlag=$darkThemeFlag;" +
                 "window.__mochiDefaultSpeed=$defaultSpeedStr;" +
                 "window.__mochiBoostGain=$boostGainStr;" +
                 "window.__mochiSleepEnd=$sleepEndOfVideo;" +
@@ -3735,58 +3767,58 @@ class MainActivity : AppCompatActivity() {
             "if(!window.__mochiUserScrolled&&(window.scrollY||0)>0&&(window.scrollY||0)<=90){" +
             "window.scrollTo(0,0);" +
             "}" +
-            "if((window.scrollY||0)>4)return;" +
+            "if((window.scrollY||0)>4||window.__mochiInMini||window.__mochiInPip)return;" +
             "var meta=document.querySelector('ytm-slim-video-metadata-section-renderer,ytm-watch-metadata');" +
             "if(!meta||meta.offsetHeight<20)return;" +
-            "var prevAdd=meta.__mochiLiveMt||0;" +
-            "var ov=Math.round(h-meta.getBoundingClientRect().top);" +
-            "var nextAdd=Math.max(0,Math.min(84,prevAdd+ov));" +
-            "if(Math.abs(nextAdd-prevAdd)>=2){" +
-            "meta.__mochiLiveMt=nextAdd;" +
-            "if(nextAdd>0){meta.style.setProperty('margin-top',nextAdd+'px','important');}" +
-            "else{meta.style.removeProperty('margin-top');}" +
+            "var box=meta.parentElement;" +
+            "if(!box||box===document.body||box.contains(pc))box=meta;" +
+            "var prop=box===meta?'margin-top':'padding-top';" +
+            "var st=window.__mochiGap;" +
+            "if(!st||st.box!==box||st.href!==location.href||Math.abs(st.h-h)>4){" +
+            "if(st&&st.box&&st.box!==box)st.box.style.removeProperty(st.prop);" +
+            "st=window.__mochiGap={box:box,prop:prop,href:location.href,h:h,base:(st&&st.box===box)?st.base:(parseFloat(getComputedStyle(box).getPropertyValue(prop))||0),pad:(st&&st.box===box)?st.pad:0,gain:1,tries:0,last:null,at:0};" +
             "}" +
+            "var now=Date.now();" +
+            "if(now-st.at<100)return;" +
+            "var ov=h-meta.getBoundingClientRect().top;" +
+            "if(st.last){var dp=st.pad-st.last.pad;if(Math.abs(dp)>=1){var g=(st.last.ov-ov)/dp;if(g>0.3&&g<4)st.gain=g;}st.last=null;}" +
+            "if(Math.abs(ov)<2||st.tries>=6)return;" +
+            "var next=Math.max(0,Math.min(120,Math.round(st.pad+ov/st.gain)));" +
+            "if(next===st.pad)return;" +
+            "st.last={pad:st.pad,ov:ov};st.pad=next;st.tries++;st.at=now;" +
+            "if(next>0)box.style.setProperty(prop,(st.base+next)+'px','important');else box.style.removeProperty(prop);" +
+            "setTimeout(syncWatchTopGap,130);" +
             "};" +
             "window.__mochiSyncWatchTopGap=syncWatchTopGap;" +
             "var syncLiveChat=function(){" +
             "var vid=getCurVid();" +
-            "if(!vid){var oc=document.getElementById('mochi-livechat-card');if(oc)oc.remove();var op=document.getElementById('mochi-livechat-panel');if(op){op.classList.remove('mlc-open');var f0=op.querySelector('iframe');if(f0)f0.src='about:blank';}return;}" +
+            "if(!vid){var oc=document.getElementById('mochi-livechat-card');if(oc)oc.remove();return;}" +
             "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
             "var resp=null;try{if(mp&&typeof mp.getPlayerResponse==='function')resp=mp.getPlayerResponse();}catch(e){}" +
             "if(!resp)resp=window.ytInitialPlayerResponse;" +
             "var vd=resp&&resp.videoDetails;" +
             "var ncEl=document.querySelector('ytm-live-chat-entry-point-renderer,.live-chat-entry-point');" +
             "var hasNativeChat=!!(ncEl&&ncEl.offsetHeight>24);" +
-            "var cmEl=document.querySelector('ytm-comments-entry-point-header-renderer,.comment-teaser-card');" +
-            "var hasComments=!!(cmEl&&cmEl.offsetHeight>20);" +
             "var anchor=document.querySelector('ytm-slim-video-metadata-section-renderer,ytm-watch-metadata');" +
             "var metaTxt=anchor?(anchor.textContent||''):'';" +
-            "var hasWatching=/(người đang xem|watching now|watching|시청 중)/i.test(metaTxt);" +
-            "var liveTextEl=document.querySelector('#player-container-id .time-display,#player-container-id .ytp-live-badge,#player-container-id .ytp-live');" +
-            "var hasLiveBadge=!!(liveTextEl&&/(trực tiếp|live|실시간)/i.test(liveTextEl.textContent||''));" +
-            "var isLive=!!(vd&&(vd.isLive||vd.isUpcoming))||hasWatching||(!hasComments&&(hasLiveBadge||!!(vd&&vd.isLiveContent)));" +
+            "var hasWatching=/[0-9][0-9.,]*\\s*(N|Tr|K|M|B)?\\s*(người đang xem|watching now|명 시청 중)/i.test(metaTxt);" +
+            "var isLive=!!(vd&&(!vd.videoId||vd.videoId===vid)&&(vd.isLive||vd.isUpcoming))||hasWatching;" +
             "var card=document.getElementById('mochi-livechat-card');" +
             "if(!isLive||hasNativeChat){if(card)card.remove();return;}" +
             "if(card&&card.getAttribute('data-vid')===vid&&card.isConnected)return;" +
             "if(!anchor||!anchor.parentElement)return;" +
             "if(!card){" +
             "card=document.createElement('div');card.id='mochi-livechat-card';" +
-            "card.innerHTML='<div class=\"mlc-left\"><span class=\"mlc-dot\"></span><div><div class=\"mlc-title\">Trò chuyện trực tiếp</div><div class=\"mlc-sub\">Xem bình luận livestream</div></div></div><span class=\"mlc-btn\">Mở chat</span>';" +
-            "card.addEventListener('click',function(){" +
-            "syncWatchTopGap();" +
+            "var mk=function(tag,cls,txt,par){var e=document.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;par.appendChild(e);return e;};" +
+            "var lf=mk('div','mlc-left','',card);mk('span','mlc-dot','',lf);" +
+            "var tx=mk('div','','',lf);mk('div','mlc-title','Trò chuyện trực tiếp',tx);mk('div','mlc-sub','Xem bình luận livestream',tx);" +
+            "mk('span','mlc-btn','Mở chat',card);" +
+            "card.addEventListener('click',function(e){" +
+            "e.preventDefault();e.stopPropagation();" +
             "var curVid=card.getAttribute('data-vid')||'';" +
-            "if(!curVid)return;" +
-            "var pan=document.getElementById('mochi-livechat-panel');" +
-            "if(!pan){" +
-            "pan=document.createElement('div');pan.id='mochi-livechat-panel';" +
-            "pan.innerHTML='<div class=\"mlc-hdr\"><span class=\"mlc-hdr-title\">🔴 Trò chuyện trực tiếp</span><button type=\"button\" class=\"mlc-close\" aria-label=\"Đóng\">✕</button></div><iframe allow=\"autoplay; encrypted-media\"></iframe>';" +
-            "pan.querySelector('.mlc-close').addEventListener('click',function(){pan.classList.remove('mlc-open');var ifr=pan.querySelector('iframe');if(ifr)ifr.src='about:blank';});" +
-            "document.body.appendChild(pan);" +
-            "}" +
-            "var ifr=pan.querySelector('iframe');" +
-            "var chatUrl='https://www.youtube.com/live_chat?is_popout=1&v='+encodeURIComponent(curVid)+'&embed_domain=m.youtube.com&dark_theme='+(window.__mochiDarkFlag?1:0);" +
-            "if(ifr){ifr.style.colorScheme=window.__mochiDarkFlag?'dark':'light';if(ifr.src!==chatUrl)ifr.src=chatUrl;}" +
-            "pan.classList.add('mlc-open');" +
+            "var pcb=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
+            "var bot=pcb?Math.round(pcb.getBoundingClientRect().bottom):0;" +
+            "if(curVid&&window.MochiBridge&&window.MochiBridge.openLiveChat)window.MochiBridge.openLiveChat(curVid,bot);" +
             "});}" +
             "card.setAttribute('data-vid',vid);" +
             "anchor.parentElement.insertBefore(card,anchor.nextSibling);" +
@@ -3880,7 +3912,7 @@ class MainActivity : AppCompatActivity() {
             "var url=mkUrl(sIdx);" +
             "if(window.__mochiSbPreIdx!==sIdx+1){window.__mochiSbPreIdx=sIdx+1;try{var pi=new Image();pi.src=mkUrl(sIdx+1);}catch(e){}}" +
             "var wr=document.getElementById('mochi-hd-scrub-wrap');" +
-            "if(!wr){wr=document.createElement('div');wr.id='mochi-hd-scrub-wrap';wr.innerHTML='<div id=\"mochi-hd-scrub-card\"><span id=\"mochi-hd-scrub-time\"></span></div>';pc.appendChild(wr);}" +
+            "if(!wr){wr=document.createElement('div');wr.id='mochi-hd-scrub-wrap';var sc=document.createElement('div');sc.id='mochi-hd-scrub-card';var stm=document.createElement('span');stm.id='mochi-hd-scrub-time';sc.appendChild(stm);wr.appendChild(sc);pc.appendChild(wr);}" +
             "else if(wr.parentElement!==pc){pc.appendChild(wr);}" +
             "var card=document.getElementById('mochi-hd-scrub-card');var tm=document.getElementById('mochi-hd-scrub-time');" +
             "var pcW=pc.clientWidth||window.innerWidth;var isWide=pcW>520;" +
@@ -3905,7 +3937,7 @@ class MainActivity : AppCompatActivity() {
             "if((ok&&window.__mochiReadySentFor===location.href)||Date.now()>(window.__mochiUnmuteUntil||0)){" +
             "clearInterval(window.__mochiUnmuteTimer);window.__mochiUnmuteTimer=0;}},280);" +
             "if(!window.__mochiMediaBridgeReady){window.__mochiMediaBridgeReady=true;" +
-            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;window.__mochiUserScrolled=false;window.__mochiLastDislikeKey='';window.__mochiSbSpecHref='';window.__mochiSbBest=null;var lcp=document.getElementById('mochi-livechat-panel');if(lcp){lcp.classList.remove('mlc-open');var lf=lcp.querySelector('iframe');if(lf)lf.src='about:blank';}if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiSyncLiveChat)window.__mochiSyncLiveChat();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
+            "window.addEventListener('yt-navigate-finish',function(){window.__mochiNavFinished=true;window.__mochiUserScrolled=false;window.__mochiLastDislikeKey='';window.__mochiSbSpecHref='';window.__mochiSbBest=null;if(window.__mochiHideHdScrub)window.__mochiHideHdScrub();if(window.__mochiUnpinChips)window.__mochiUnpinChips();if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();if(window.__mochiSyncLiveChat)window.__mochiSyncLiveChat();if(window.__mochiRenderDislike)window.__mochiRenderDislike();if(window.__mochiApplySpeedLoopBoost)window.__mochiApplySpeedLoopBoost();if(window.__mochiNotifyReady)window.__mochiNotifyReady();});" +
             "window.addEventListener('scroll',function(){if(!window.__mochiUserScrolled&&(window.scrollY||0)>0&&(window.scrollY||0)<=90){window.scrollTo(0,0);}},{passive:true});" +
             "window.addEventListener('resize',function(){if(window.__mochiSyncPanelTop)window.__mochiSyncPanelTop();});" +
             "var scrubRaf=0;" +
@@ -4127,6 +4159,7 @@ class MainActivity : AppCompatActivity() {
             fullScreenView = view
             fullScreenCallback = cb
             if (isPlayer) rotateForFullscreen()
+            liveChatPanel?.visibility = View.GONE
             shellColumn.visibility = View.GONE
             miniBar.visibility = View.GONE
             val host = FullscreenGestureContainer(this@MainActivity).apply {
@@ -4262,10 +4295,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    fullScreenView != null && fullScreenHost?.isLocked() == true -> {
-                        fullScreenHost?.showLockBtn()
-                    }
                     fullScreenView != null -> leaveFullscreen()
+                    liveChatPanel != null -> closeLiveChat()
                     playerState == PlayerState.EXPANDED -> minimizePlayer()
                     searchHeader.visibility == View.VISIBLE -> hideSearchBar()
                     browseWebView.canGoBack() -> browseWebView.goBack()
@@ -4285,6 +4316,7 @@ class MainActivity : AppCompatActivity() {
             hidePlayerLoadingMaskImmediate()
             fullScreenHost?.resetZoom()
             rootFrame.setPadding(0, 0, 0, 0)
+            liveChatPanel?.visibility = View.GONE
             miniBar.visibility = View.GONE
             shellColumn.visibility = View.GONE
             if (hasActiveVideo()) {
@@ -4345,6 +4377,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         playerWebView.resumeTimers()
+        liveChatWebView?.onResume()
         if (hasActiveVideo() || isInPip()) {
             playerWebView.onResume()
         }
@@ -4378,6 +4411,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         browseWebView.onPause()
+        liveChatWebView?.onPause()
         if (hasActiveVideo() && !isFinishing) {
             playerWebView.evaluateJavascript("window.__mochiInBg=true;", null)
         }
@@ -4392,6 +4426,7 @@ class MainActivity : AppCompatActivity() {
         cancelSleepTimer()
         cancelPortrait2x()
         dismissSettingsSheet()
+        closeLiveChat()
         cancelNavFallback()
         hidePlayerLoadingMaskImmediate()
         pullRefresh.removeCallbacks(refreshTimeoutTask)
