@@ -33,6 +33,7 @@ import android.text.style.ForegroundColorSpan
 import android.util.Rational
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.ContextThemeWrapper
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -152,6 +153,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var brandTitleView: TextView
     private lateinit var queryBox: EditText
     private lateinit var pullRefresh: SwipeRefreshLayout
+    private lateinit var browseWebContext: ContextThemeWrapper
+    private lateinit var playerWebContext: ContextThemeWrapper
     private lateinit var browseWebView: WebView
     private lateinit var playerWebView: BackgroundWebView
     private lateinit var playerLoadingOverlay: FrameLayout
@@ -332,6 +335,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * WebView suy ra prefers-color-scheme từ theme của context. Dùng theme cố định theo cài đặt của app
+     * để khi xoay ngang/toàn màn hình không bị lấy theo chế độ tối của điện thoại.
+     */
+    private fun webThemeRes(): Int =
+        if (isLightMode()) android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar
+
+    private fun applyWebColorScheme() {
+        browseWebContext.setTheme(webThemeRes())
+        playerWebContext.setTheme(webThemeRes())
+        browseWebView.dispatchConfigurationChanged(resources.configuration)
+        playerWebView.dispatchConfigurationChanged(resources.configuration)
+    }
+
     private fun isPipEnabled(): Boolean =
         getSharedPreferences(EXTRA_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PIP_ENABLED, true)
 
@@ -472,7 +489,9 @@ class MainActivity : AppCompatActivity() {
         }
         bottomBar = createBottomBar()
 
-        browseWebView = WebView(this).apply {
+        browseWebContext = ContextThemeWrapper(this, webThemeRes())
+        playerWebContext = ContextThemeWrapper(this, webThemeRes())
+        browseWebView = WebView(browseWebContext).apply {
             isFocusable = true
             isFocusableInTouchMode = true
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -496,7 +515,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        playerWebView = BackgroundWebView(this).apply {
+        playerWebView = BackgroundWebView(playerWebContext).apply {
             isFocusable = true
             isFocusableInTouchMode = true
             visibility = View.GONE
@@ -1212,7 +1231,7 @@ class MainActivity : AppCompatActivity() {
             addView(title)
             addView(closeBtn)
         }
-        val web = WebView(this).apply {
+        val web = WebView(ContextThemeWrapper(this, webThemeRes())).apply {
             setBackgroundColor(themeBg())
             configureWebSettings(settings)
             settings.useWideViewPort = false
@@ -2741,6 +2760,7 @@ class MainActivity : AppCompatActivity() {
                         AppCompatDelegate.setDefaultNightMode(
                             if (nowLight) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
                         )
+                        applyWebColorScheme()
                         applyWebThemeLive(reloadBrowse = true, reloadPlayer = true)
                     } else {
                         applyWebThemeLive(reloadBrowse = false, reloadPlayer = false)
