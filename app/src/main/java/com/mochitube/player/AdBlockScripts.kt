@@ -273,9 +273,7 @@ object AdBlockScripts {
             html body ytm-creator-heart-renderer svg path,
             html body creator-heart-view-model svg path,
             html body [class*="creator-heart"] svg path,
-            html body button[aria-label*="trái tim" i] svg path,
-            html body button[aria-label*="thả tim" i] svg path,
-            html body button[aria-label*="Hearted by" i] svg path,
+            html body :is(#mochi-boost, .mochi-heart) svg path,
             html body .creator-heart-icon path {
                 fill: #FF0033 !important;
                 stroke: #FFFFFF !important;
@@ -516,6 +514,24 @@ object AdBlockScripts {
             html body :is(#mochi-boost#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, yt-list-item-view-model, tp-yt-paper-dialog, .mochi-light-sheet),
             html body :is(#mochi-boost#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, yt-list-item-view-model, tp-yt-paper-dialog, .mochi-light-sheet) * {
                 color: #14141C !important;
+            }
+            html body :is(#mochi-boost#mochi-boost, .mochi-light-sheet, .mochi-sheet-part) {
+                background-color: $cardColor !important;
+                background-image: none !important;
+                border-color: transparent !important;
+                box-shadow: none !important;
+            }
+            html body :is(#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet) *,
+            html body :is(#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet) *::before,
+            html body :is(#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet) *::after {
+                border-top-color: transparent !important;
+                border-bottom-color: transparent !important;
+            }
+            html body .mochi-toggle-inv.mochi-toggle-inv {
+                filter: invert(1) !important;
+            }
+            html body :is(#mochi-boost#mochi-boost, .mochi-sheet-grab) {
+                background-color: rgba(0,0,0,0.22) !important;
             }
             html body .mochi-lightened.mochi-lightened.mochi-lightened {
                 background-color: $bgColor !important;
@@ -1076,6 +1092,18 @@ object AdBlockScripts {
                     }
                     $lightVarsRule
                     $lightForceRules
+                    html body .mochi-owner-pill {
+                        width: auto !important;
+                        max-width: 100% !important;
+                        white-space: nowrap !important;
+                    }
+                    html body :is(#mochi-boost#mochi-boost, .mochi-owner-pill)::after {
+                        content: attr(data-mochi-name) !important;
+                        color: #FFFFFF !important;
+                        font-size: 12px !important;
+                        font-weight: 500 !important;
+                        line-height: 16px !important;
+                    }
                     html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear,
                     html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear::before,
                     html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear::after {
@@ -1305,37 +1333,154 @@ object AdBlockScripts {
                     }
                 };
 
-                // Bảng nền sáng mở bên trong khung player (cài đặt khi toàn màn hình) bị luật "chữ trắng
-                // trong player" làm mất chữ: tìm bảng đó và trả lại chữ tối.
-                var fixPlayerSheets = function() {
+                // Bảng cài đặt / bảng chọn ở giao diện sáng. YouTube có thể vẽ bảng bằng bảng màu tối
+                // (nhất là khi toàn màn hình), nên chuẩn hóa nền, viền, công tắc theo màu thực tế.
+                var sheetTags = 'ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet';
+                var tone = function(color) {
+                    var m = /rgba?\(([^)]+)\)/.exec(color || '');
+                    if (!m) return null;
+                    var p = m[1].split(/[\s,\/]+/).map(parseFloat);
+                    var hi = Math.max(p[0], p[1], p[2]), lo = Math.min(p[0], p[1], p[2]);
+                    return { a: p.length > 3 ? p[3] : 1, hi: hi, lo: lo, gray: hi - lo <= 14 };
+                };
+                var isDarkKnob = function(cs, w) {
+                    var t = tone(cs.backgroundColor);
+                    return !!t && t.a > 0.8 && t.gray && t.hi <= 45 && w >= 10 && w <= 30 && (parseFloat(cs.borderTopLeftRadius) || 0) > 0;
+                };
+                var hasDarkKnob = function(el) {
+                    var kids = el.querySelectorAll('*');
+                    for (var i = 0; i < kids.length && i < 12; i++) {
+                        var r = kids[i].getBoundingClientRect(), kc = getComputedStyle(kids[i]);
+                        if (Math.abs(r.width - r.height) <= 3 && isDarkKnob(kc, r.width)) return true;
+                        if (kids[i].tagName.toLowerCase() === 'circle') {
+                            var ft = tone(kc.fill);
+                            if (ft && ft.gray && ft.hi <= 45 && r.width >= 10) return true;
+                        }
+                    }
+                    var nodes = [el].concat(Array.prototype.slice.call(kids, 0, 6));
+                    for (var n = 0; n < nodes.length; n++) {
+                        var pseudo = ['::before', '::after'];
+                        for (var q = 0; q < 2; q++) {
+                            var pc = getComputedStyle(nodes[n], pseudo[q]);
+                            if (pc.content !== 'none' && isDarkKnob(pc, parseFloat(pc.width) || 0)) return true;
+                        }
+                    }
+                    return false;
+                };
+                var fixSheets = function() {
                     var cfg = window.__mochiCfg;
-                    if (!cfg || !cfg.light || !window.__mochiIsPlayer || window.__mochiInMini) return;
-                    var root = document.fullscreenElement || document.querySelector('#player-container-id');
-                    if (!root) return;
-                    var vw = window.innerWidth, vh = window.innerHeight, hits = [];
-                    [0.4, 0.6, 0.8, 0.92].forEach(function(fy) {
-                        document.elementsFromPoint(vw * 0.5, vh * fy).forEach(function(el) {
-                            if (!root.contains(el) || el === root || el.matches('img, video, canvas, svg, svg *, .mochi-light-sheet, .mochi-light-sheet *')) return;
-                            if (el.offsetWidth < vw * 0.3 || el.offsetHeight < 60) return;
-                            var m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor);
-                            if (!m) return;
-                            var p = m[1].split(/[\s,\/]+/).map(parseFloat);
-                            if ((p.length > 3 ? p[3] : 1) > 0.9 && Math.min(p[0], p[1], p[2]) >= 225) hits.push(el);
+                    if (!cfg || !cfg.light || window.__mochiInMini) return;
+                    var vw = window.innerWidth, vh = window.innerHeight;
+                    var root = window.__mochiIsPlayer ? (document.fullscreenElement || document.getElementById('player-container-id')) : null;
+                    if (root) {
+                        [0.4, 0.6, 0.8, 0.92].forEach(function(fy) {
+                            document.elementsFromPoint(vw * 0.5, vh * fy).forEach(function(el) {
+                                if (!root.contains(el) || el === root || el.closest('.mochi-light-sheet') || el.matches('img, video, canvas, svg, svg *, #movie_player, .html5-video-player')) return;
+                                if (el.offsetWidth < vw * 0.3 || el.offsetHeight < 60 || el.querySelector('video') || !(el.textContent || '').trim()) return;
+                                var t = tone(getComputedStyle(el).backgroundColor);
+                                if (t && t.a > 0.9 && t.gray && (t.lo >= 225 || (t.hi >= 24 && t.hi <= 70))) el.classList.add('mochi-light-sheet');
+                            });
                         });
-                    });
-                    hits.forEach(function(el) { el.classList.add('mochi-light-sheet'); });
+                    }
+                    var list = document.querySelectorAll(sheetTags);
+                    for (var s = 0; s < list.length; s++) {
+                        var sheet = list[s], sw = sheet.offsetWidth;
+                        if (!sw || sheet.offsetHeight < 40 || (sheet.parentElement && sheet.parentElement.closest(sheetTags))) continue;
+                        var up = sheet.parentElement;
+                        for (var d = 0; d < 3 && up && up !== document.body && up !== root; d++, up = up.parentElement) {
+                            if (Math.abs(up.offsetWidth - sw) > 24 || up.querySelector('video')) break;
+                            var ut = tone(getComputedStyle(up).backgroundColor);
+                            if (ut && ut.a > 0.9 && ut.gray && ut.hi <= 70) up.classList.add('mochi-sheet-part');
+                        }
+                        var all = sheet.querySelectorAll('*'), parts = [], grabs = [], toggles = [];
+                        for (var i = 0; i < all.length && i < 700; i++) {
+                            var el = all[i], w = el.offsetWidth, h = el.offsetHeight;
+                            if (!w || !h) continue;
+                            if (w >= 28 && w <= 64 && h >= 14 && h <= 36 && w > h * 1.3 && !(el.textContent || '').trim()) {
+                                if (!(toggles.length && toggles[toggles.length - 1][0].contains(el))) toggles.push([el, hasDarkKnob(el)]);
+                                continue;
+                            }
+                            var isGrab = h <= 6 && w >= 24 && w <= 64;
+                            if (!isGrab && w < sw * 0.5) continue;
+                            var t = tone(getComputedStyle(el).backgroundColor);
+                            if (!t || t.a === 0 || !t.gray) continue;
+                            if (isGrab) grabs.push(el);
+                            else if (t.a > 0.9 && t.hi <= 70) parts.push(el);
+                        }
+                        parts.forEach(function(e) { e.classList.add('mochi-sheet-part'); });
+                        grabs.forEach(function(e) { e.classList.add('mochi-sheet-grab'); });
+                        toggles.forEach(function(p) { p[0].classList.toggle('mochi-toggle-inv', p[1]); });
+                    }
+                };
+
+                // Kênh không có tên dạng @ (vd. /c/TenKenh): YouTube trả về tên rỗng trong bình luận,
+                // chỉ còn "@ đã ghim" và một chấm xanh. Điền lại bằng tên kênh của video.
+                var ownerName = function() {
+                    try {
+                        var vid = new URL(location.href).searchParams.get('v');
+                        var mp = document.getElementById('movie_player');
+                        var resp = mp && typeof mp.getPlayerResponse === 'function' ? mp.getPlayerResponse() : window.ytInitialPlayerResponse;
+                        var vd = resp && resp.videoDetails;
+                        if (vd && vd.author && (!vid || vd.videoId === vid)) return vd.author;
+                    } catch (e) {}
+                    var nameEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer h3');
+                    return nameEl ? (nameEl.textContent || '').trim() : '';
+                };
+                var heartRe = /(thả tim|trái tim|loved by|hearted by|하트)/i;
+                var fixComments = function() {
+                    if (!window.__mochiIsPlayer) return;
+                    var btns = document.querySelectorAll('button[aria-label]:not([data-mochi-cm])');
+                    var name = null;
+                    for (var i = 0; i < btns.length; i++) {
+                        var b = btns[i];
+                        if (b.offsetHeight < 60) continue;
+                        var label = b.getAttribute('aria-label') || '';
+                        var needName = label.charAt(0) !== '@', done = true;
+                        if (heartRe.test(label)) {
+                            var im = b.querySelector('img');
+                            for (var h = im && im.parentElement, d = 0; h && h !== b && d < 5 && h.offsetWidth <= 56; d++, h = h.parentElement) {
+                                if (h.querySelector('svg')) { h.classList.add('mochi-heart'); break; }
+                            }
+                        }
+                        if (needName) {
+                            var nodes = b.querySelectorAll('*'), pill = null;
+                            for (var n = 0; n < nodes.length && n < 60; n++) {
+                                var el = nodes[n];
+                                if (el.offsetWidth < 4 || el.offsetWidth > 30 || el.offsetHeight < 10 || el.offsetHeight > 30) continue;
+                                if ((el.textContent || '').trim() || el.querySelector('img, svg') || el.closest('svg') || el.tagName === 'IMG') continue;
+                                var t = tone(getComputedStyle(el).backgroundColor);
+                                if (t && t.a > 0.05) { pill = el; break; }
+                            }
+                            if (pill) {
+                                if (name === null) name = ownerName();
+                                if (name) {
+                                    pill.setAttribute('data-mochi-name', name);
+                                    pill.classList.add('mochi-owner-pill');
+                                    var tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), tn;
+                                    while ((tn = tw.nextNode())) {
+                                        if (tn.data.length < 40 && /(^|\s)@(?=\s|${'$'})/.test(tn.data)) {
+                                            tn.data = tn.data.replace(/(^|\s)@(?=\s|${'$'})/, function(all, sp) { return sp + name; });
+                                            break;
+                                        }
+                                    }
+                                } else {
+                                    done = false;
+                                }
+                            }
+                        }
+                        if (done) b.setAttribute('data-mochi-cm', '1');
+                    }
                 };
                 document.addEventListener('click', function() {
-                    if (!window.__mochiIsPlayer) return;
-                    setTimeout(fixPlayerSheets, 60);
-                    setTimeout(fixPlayerSheets, 350);
+                    setTimeout(fixSheets, 60);
+                    setTimeout(fixSheets, 350);
                 }, true);
 
                 // YouTube có thể tự gắn lại thuộc tính dark sau khi khởi động xong.
                 try {
                     var darkResets = 0;
                     var dropDark = function() {
-                        if (!window.__mochiCfg || !window.__mochiCfg.light || darkResets > 40) return;
+                        if (!window.__mochiCfg || !window.__mochiCfg.light || darkResets > 200) return;
                         ['dark', 'darker-dark-theme'].forEach(function(attr) {
                             [document.documentElement, document.body].forEach(function(node) {
                                 if (node && node.hasAttribute(attr)) { darkResets++; node.removeAttribute(attr); }
@@ -1410,7 +1555,8 @@ object AdBlockScripts {
                                 fixChipGap();
                                 clearMenuBoxes();
                                 lightenDarkSurfaces(false);
-                                fixPlayerSheets();
+                                fixSheets();
+                                fixComments();
                             }
                         }, 120);
                     });
@@ -1452,6 +1598,8 @@ object AdBlockScripts {
                     fixChipGap();
                     clearMenuBoxes();
                     lightenDarkSurfaces(true);
+                    fixSheets();
+                    fixComments();
                 };
 
                 lightweightTick();
