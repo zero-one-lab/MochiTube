@@ -56,7 +56,6 @@ object AdBlockScripts {
         val accentHex = theme.accentHex(isLight)
         val onAccentHex = if (isLight) "#FFFFFF" else if (theme.onAccentDark) "#111114" else "#FFFFFF"
         val borderColor = if (isLight) "rgba(0,0,0,0.08)" else "rgba(255,255,255,0.08)"
-        val dividerColor = if (isLight) "rgba(0,0,0,0.06)" else "rgba(255,255,255,0.06)"
         val colorScheme = if (isLight) "light" else "dark"
         val chipTextColor = if (isLight) "#14141C" else "#F4F4F6"
         val primaryTextHex = if (isLight) "#14141C" else "#F4F4F8"
@@ -513,6 +512,10 @@ object AdBlockScripts {
             }
             html body :is(#mochi-boost, yt-collection-thumbnail-view-model, yt-thumbnail-view-model, ytm-thumbnail-cover, [class*="thumbnail-overlay"], [class*="ThumbnailOverlay"], [class*="thumbnail-container"], [class*="ThumbnailContainer"]) *:not(path) {
                 color: #FFFFFF !important;
+            }
+            html body :is(#mochi-boost#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, yt-list-item-view-model, tp-yt-paper-dialog, .mochi-light-sheet),
+            html body :is(#mochi-boost#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, yt-list-item-view-model, tp-yt-paper-dialog, .mochi-light-sheet) * {
+                color: #14141C !important;
             }
             html body .mochi-lightened.mochi-lightened.mochi-lightened {
                 background-color: $bgColor !important;
@@ -1071,54 +1074,6 @@ object AdBlockScripts {
                         font-weight: 700 !important;
                         flex-shrink: 0 !important;
                     }
-                    #mochi-livechat-panel {
-                        position: fixed !important;
-                        left: 0 !important;
-                        right: 0 !important;
-                        bottom: 0 !important;
-                        top: var(--mochi-player-bottom, 220px) !important;
-                        z-index: 9990 !important;
-                        display: none !important;
-                        flex-direction: column !important;
-                        background-color: $bgColor !important;
-                    }
-                    #mochi-livechat-panel.mlc-open {
-                        display: flex !important;
-                    }
-                    #mochi-livechat-panel .mlc-hdr {
-                        display: flex !important;
-                        align-items: center !important;
-                        justify-content: space-between !important;
-                        height: 44px !important;
-                        padding: 0 14px !important;
-                        background-color: $cardColor !important;
-                        border-bottom: 1px solid $dividerColor !important;
-                        flex-shrink: 0 !important;
-                    }
-                    #mochi-livechat-panel .mlc-hdr-title {
-                        font-size: 14px !important;
-                        font-weight: 700 !important;
-                        color: $primaryTextHex !important;
-                    }
-                    #mochi-livechat-panel .mlc-close {
-                        width: 32px !important;
-                        height: 32px !important;
-                        border-radius: 16px !important;
-                        border: none !important;
-                        background-color: $subtleLayerHex !important;
-                        color: $primaryTextHex !important;
-                        font-size: 16px !important;
-                        font-weight: 700 !important;
-                        display: inline-flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                    }
-                    #mochi-livechat-panel iframe {
-                        flex: 1 1 auto !important;
-                        width: 100% !important;
-                        border: none !important;
-                        background-color: $bgColor !important;
-                    }
                     $lightVarsRule
                     $lightForceRules
                     html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear,
@@ -1310,7 +1265,7 @@ object AdBlockScripts {
                 // Mỗi phần tử chỉ tính style một lần cho đến khi class của nó thay đổi.
                 var surfaceSeen = new WeakMap();
                 var lastSurfaceScan = 0;
-                var surfaceSkip = '#player-container-id, .player-container, #movie_player, [class*="thumbnail" i], yt-thumbnail-view-model, yt-collection-thumbnail-view-model, ytm-thumbnail-cover, [class*="badge" i], [class*="reel" i], [class*="shorts" i], [class*="toast" i], [class*="snackbar" i], #mochi-livechat-panel';
+                var surfaceSkip = '#player-container-id, .player-container, #movie_player, [class*="thumbnail" i], yt-thumbnail-view-model, yt-collection-thumbnail-view-model, ytm-thumbnail-cover, [class*="badge" i], [class*="reel" i], [class*="shorts" i], [class*="toast" i], [class*="snackbar" i]';
                 var surfaceSelfSkip = 'html, body, img, video, canvas, iframe, svg, svg *, [class*="scrim" i], [class*="backdrop" i], [class*="overlay" i]';
                 var isDarkNeutral = function(color) {
                     var m = /rgba?\(([^)]+)\)/.exec(color || '');
@@ -1349,6 +1304,32 @@ object AdBlockScripts {
                         found[f][0].classList.add(found[f][1] ? 'mochi-lightened-card' : 'mochi-lightened');
                     }
                 };
+
+                // Bảng nền sáng mở bên trong khung player (cài đặt khi toàn màn hình) bị luật "chữ trắng
+                // trong player" làm mất chữ: tìm bảng đó và trả lại chữ tối.
+                var fixPlayerSheets = function() {
+                    var cfg = window.__mochiCfg;
+                    if (!cfg || !cfg.light || !window.__mochiIsPlayer || window.__mochiInMini) return;
+                    var root = document.fullscreenElement || document.querySelector('#player-container-id');
+                    if (!root) return;
+                    var vw = window.innerWidth, vh = window.innerHeight, hits = [];
+                    [0.4, 0.6, 0.8, 0.92].forEach(function(fy) {
+                        document.elementsFromPoint(vw * 0.5, vh * fy).forEach(function(el) {
+                            if (!root.contains(el) || el === root || el.matches('img, video, canvas, svg, svg *, .mochi-light-sheet, .mochi-light-sheet *')) return;
+                            if (el.offsetWidth < vw * 0.3 || el.offsetHeight < 60) return;
+                            var m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor);
+                            if (!m) return;
+                            var p = m[1].split(/[\s,\/]+/).map(parseFloat);
+                            if ((p.length > 3 ? p[3] : 1) > 0.9 && Math.min(p[0], p[1], p[2]) >= 225) hits.push(el);
+                        });
+                    });
+                    hits.forEach(function(el) { el.classList.add('mochi-light-sheet'); });
+                };
+                document.addEventListener('click', function() {
+                    if (!window.__mochiIsPlayer) return;
+                    setTimeout(fixPlayerSheets, 60);
+                    setTimeout(fixPlayerSheets, 350);
+                }, true);
 
                 // YouTube có thể tự gắn lại thuộc tính dark sau khi khởi động xong.
                 try {
@@ -1429,6 +1410,7 @@ object AdBlockScripts {
                                 fixChipGap();
                                 clearMenuBoxes();
                                 lightenDarkSurfaces(false);
+                                fixPlayerSheets();
                             }
                         }, 120);
                     });
