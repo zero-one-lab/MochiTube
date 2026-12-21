@@ -2487,7 +2487,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(4), 0, 0, dp(6))
         }.also { sectionLabels.add(it) }
 
-        root.addView(sectionHeader("CHẾ ĐỘ NỀN"))
+        root.addView(sectionHeader("GIAO DIỆN"))
 
         val modeBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2500,20 +2500,7 @@ class MainActivity : AppCompatActivity() {
         val modeBtns = mutableListOf<Pair<AppearanceMode, TextView>>()
 
         root.addView(modeBar)
-        root.addView(sectionHeader("CHỦ ĐỀ MÀU SẮC"))
 
-        val swatchCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-
-        val swatchDots = mutableListOf<Triple<AppTheme, FrameLayout, TextView>>()
-        val swatchCircles = mutableMapOf<String, FrameLayout>()
-        val swatchChecks = mutableMapOf<String, TextView>()
         val switches = mutableListOf<SwitchCompat>()
         val toggleTitles = mutableListOf<TextView>()
         val toggleSubs = mutableListOf<TextView>()
@@ -2607,34 +2594,10 @@ class MainActivity : AppCompatActivity() {
                     null
                 }
             }
-            swatchCard.background = GradientDrawable().apply {
-                setColor(cardBg)
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), lineCol)
-            }
             settingsCard.background = GradientDrawable().apply {
                 setColor(cardBg)
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), lineCol)
-            }
-            swatchDots.forEach { (item, ring, label) ->
-                val active = item.id == t.id
-                val ringStroke = if (active) primaryTxt else lineCol
-                ring.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.TRANSPARENT)
-                    setStroke(if (active) dp(2) else dp(1), ringStroke)
-                }
-                swatchCircles[item.id]?.background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(item.accentColor(light), item.accentSoftColor(light))
-                ).apply { shape = GradientDrawable.OVAL }
-                swatchChecks[item.id]?.apply {
-                    setTextColor(item.onAccentColor(light))
-                    visibility = if (active) View.VISIBLE else View.GONE
-                }
-                label.setTextColor(if (active) primaryTxt else secondaryTxt)
-                label.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
             toggleTitles.forEach { it.setTextColor(primaryTxt) }
             toggleSubs.forEach { it.setTextColor(secondaryTxt) }
@@ -2723,67 +2686,6 @@ class MainActivity : AppCompatActivity() {
             modeBtns.add(Pair(mode, tv))
             modeBar.addView(tv)
         }
-
-        AppPrefs.THEMES.chunked(3).forEachIndexed { rowIdx, chunk ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    if (rowIdx > 0) topMargin = dp(8)
-                }
-            }
-            chunk.forEach { item ->
-                val ring = FrameLayout(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                    setPadding(dp(3), dp(3), dp(3), dp(3))
-                }
-                val dot = FrameLayout(this).apply {
-                    layoutParams = fullLp()
-                }
-                val check = TextView(this).apply {
-                    text = "✓"
-                    gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    layoutParams = fullLp()
-                }
-                dot.addView(check)
-                ring.addView(dot)
-                swatchCircles[item.id] = dot
-                swatchChecks[item.id] = check
-
-                val lbl = TextView(this).apply {
-                    text = item.name
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(5) }
-                }
-                val cell = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener {
-                        AppPrefs.setThemeId(this@MainActivity, item.id)
-                        currentTheme = item
-                        refreshThemeColors()
-                        syncSheetStyles()
-                        applyWebThemeLive(reloadBrowse = false)
-                    }
-                    addView(ring)
-                    addView(lbl)
-                }
-                swatchDots.add(Triple(item, ring, lbl))
-                row.addView(cell)
-            }
-            swatchCard.addView(row)
-        }
-        root.addView(swatchCard)
 
         root.addView(sectionHeader("TÍNH NĂNG"))
 
@@ -3395,6 +3297,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onPlayerEscapedToBrowse(url: String) {
+            if (!isPlayer || !url.startsWith("http")) return
+            runOnUiThread {
+                val savedWatch = currentWatchUrl
+                openBrowseUrlFromPlayer(url)
+                if (hasActiveVideo() && isWatchLikeUrl(savedWatch)) {
+                    playerWebView.post {
+                        if (!isFinishing && !isDestroyed && hasActiveVideo()) {
+                            if (playerWebView.canGoBack()) {
+                                playerWebView.goBack()
+                            } else {
+                                playerWebView.loadUrl(savedWatch)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun onUrlChanged(url: String) {
             if (!url.startsWith("http")) return
             runOnUiThread {
@@ -3555,14 +3477,31 @@ class MainActivity : AppCompatActivity() {
                 "var isPlayerBrowsePath=function(u){try{var p=new URL(u,location.href).pathname||'';if(p.indexOf('/watch')===0||p.indexOf('/live/')===0)return false;return p.indexOf('/@')===0||p.indexOf('/channel/')===0||p.indexOf('/c/')===0||p.indexOf('/user/')===0||p.indexOf('/results')===0||p.indexOf('/feed/')===0||p.indexOf('/playlist')===0||p.indexOf('/shorts')===0;}catch(e){return false;}};" +
                 "var closeSheets=function(){try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));var bds=document.querySelectorAll('tp-yt-iron-overlay-backdrop,.bottom-sheet-backdrop,.dialog-backdrop,[class*=\"scrim\"],[class*=\"backdrop\"]');for(var bi=0;bi<bds.length;bi++){if(bds[bi].offsetHeight>0){try{bds[bi].click();}catch(e){}}}}catch(e){}};" +
                 "var routeBrowse=function(u,e){if(e){e.preventDefault();e.stopImmediatePropagation();}closeSheets();if(window.MochiBridge&&window.MochiBridge.openBrowseFromPlayer){window.MochiBridge.openBrowseFromPlayer(u);}};" +
+                "var getSingleChannelUrl=function(){" +
+                "try{var ow=document.querySelector('ytm-slim-owner-renderer,ytm-slim-video-metadata-section-renderer');" +
+                "if(ow){var oa=ow.querySelector('a[href*=\"/@\"],a[href*=\"/channel/\"],a[href*=\"/c/\"],a[href*=\"/user/\"]');if(oa&&oa.href&&isPlayerBrowsePath(oa.href))return oa.href;}" +
+                "var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');" +
+                "var resp=null;try{if(mp&&typeof mp.getPlayerResponse==='function')resp=mp.getPlayerResponse();}catch(e){}" +
+                "if(!resp)resp=window.ytInitialPlayerResponse;" +
+                "var cid=resp&&resp.videoDetails&&resp.videoDetails.channelId;" +
+                "if(cid&&cid.length>=6)return 'https://m.youtube.com/channel/'+cid;" +
+                "if(ow){var hm=(ow.textContent||'').match(/@([A-Za-z0-9._-]{2,})/);if(hm)return 'https://m.youtube.com/@'+hm[1];}" +
+                "}catch(e){}return '';};" +
                 "document.addEventListener('click',function(e){" +
                 "var t=e.target;if(!t||!t.closest)return;" +
-                "if(t.closest('#player-container-id,button.yt-spec-button-shape-next,yt-subscribe-button-view-model,ytm-subscribe-button-renderer,like-button-view-model,dislike-button-view-model'))return;" +
+                "if(t.closest('#player-container-id,yt-subscribe-button-view-model,ytm-subscribe-button-renderer,like-button-view-model,dislike-button-view-model'))return;" +
                 "var a=t.closest('a[href]');" +
                 "if(a&&a.href&&isPlayerBrowsePath(a.href)){routeBrowse(a.href,e);return;}" +
                 "var item=t.closest('yt-list-item-view-model,ytm-bottom-sheet-renderer [role=\"menuitem\"],bottom-sheet-layout [role=\"button\"],yt-sheet-view-model [role=\"listitem\"]');" +
                 "if(item){var ia=item.querySelector('a[href]');if(ia&&ia.href&&isPlayerBrowsePath(ia.href)){routeBrowse(ia.href,e);return;}" +
                 "var txt=(item.textContent||'');var hm=txt.match(/@([A-Za-z0-9._-]{2,})/);if(hm){routeBrowse('https://m.youtube.com/@'+hm[1],e);return;}}" +
+                "var inMeta=t.closest('ytm-slim-owner-renderer,ytm-slim-video-metadata-section-renderer,ytm-watch-metadata');" +
+                "if(inMeta&&!t.closest('ytm-slim-video-action-bar-renderer,.mochi-actions-bar,.mochi-actions-bar-wrap,ytm-comment-renderer,ytm-comment-view-model,ytm-engagement-panel-section-list-renderer')){" +
+                "var onAvatar=t.closest('yt-avatar-shape,ytm-profile-icon,.slim-owner-icon-and-title,.slim-owner-profile-icon,.slim-owner-bylines,ytm-slim-owner-renderer img,ytm-slim-video-metadata-section-renderer img,[class*=\"owner-avatar\"],[class*=\"channel-avatar\"]');" +
+                "if(onAvatar){" +
+                "var isMulti=!!t.closest('yt-avatar-stack-view-model,[class*=\"avatar-stack\"]')||(inMeta.querySelectorAll('yt-avatar-stack-view-model,ytm-slim-owner-renderer img').length>1)||/@[A-Za-z0-9._-]+\\s+(và|and|및|&)\\s+@/i.test(inMeta.textContent||'');" +
+                "if(!isMulti){var chUrl=getSingleChannelUrl();if(chUrl){routeBrowse(chUrl,e);return;}}" +
+                "}}" +
                 "},true);" +
                 "window.addEventListener('yt-navigate-start',function(e){" +
                 "try{var d=e&&e.detail;var ep=d&&(d.endpoint||d);var url=(ep&&ep.commandMetadata&&ep.commandMetadata.webCommandMetadata&&ep.commandMetadata.webCommandMetadata.url)||(d&&d.url)||'';" +

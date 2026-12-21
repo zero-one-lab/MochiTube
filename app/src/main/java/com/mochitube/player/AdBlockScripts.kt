@@ -209,10 +209,15 @@ object AdBlockScripts {
                 color: #3F3F50 !important;
                 opacity: 1 !important;
             }
-            html body ytm-slim-video-metadata-section-renderer *,
-            html body ytm-slim-video-information-renderer *,
-            html body ytm-watch-metadata * {
+            html body ytm-slim-video-metadata-section-renderer yt-formatted-string,
+            html body ytm-slim-video-metadata-section-renderer .yt-core-attributed-string,
+            html body ytm-slim-video-information-renderer span,
+            html body ytm-watch-metadata span {
                 opacity: 1 !important;
+            }
+            html body yt-touch-feedback-shape .yt-spec-touch-feedback-shape__fill,
+            html body .yt-spec-touch-feedback-shape__fill {
+                opacity: 0 !important;
             }
             html body ytm-browse c3-icon, html body ytm-browse yt-icon, html body ytm-browse svg,
             html body ytm-search c3-icon, html body ytm-search yt-icon, html body ytm-search svg,
@@ -283,9 +288,14 @@ object AdBlockScripts {
             html body .compact-media-item-menu,
             html body ytm-menu-renderer button,
             html body ytm-menu-renderer .icon-button,
-            html body .details ytm-menu-renderer {
+            html body ytm-video-card-renderer ytm-menu-renderer,
+            html body ytm-video-card-renderer .menu-button,
+            html body yt-lockup-metadata-view-model .menu-button,
+            html body .details ytm-menu-renderer,
+            html body .details .menu-button {
                 background-color: transparent !important;
                 background-image: none !important;
+                border: none !important;
                 box-shadow: none !important;
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
@@ -329,6 +339,12 @@ object AdBlockScripts {
             }
             html body yt-thumbnail-view-model badge-shape,
             html body yt-thumbnail-view-model badge-shape *,
+            html body yt-collection-thumbnail-view-model badge-shape,
+            html body yt-collection-thumbnail-view-model badge-shape *,
+            html body yt-collection-thumbnail-view-model *,
+            html body yt-thumbnail-bottom-overlay-view-model *,
+            html body yt-thumbnail-badge-view-model,
+            html body yt-thumbnail-badge-view-model *,
             html body ytm-thumbnail-cover badge-shape,
             html body ytm-thumbnail-cover badge-shape *,
             html body .media-item-thumbnail-container badge-shape,
@@ -348,6 +364,8 @@ object AdBlockScripts {
             html body .badge-shape-wiz--thumbnail-default *,
             html body .yt-badge-shape--thumbnail-badge,
             html body .yt-badge-shape--thumbnail-badge *,
+            html body .yt-badge-shape--overlay,
+            html body .yt-badge-shape--overlay *,
             html body ytm-media-item-thumbnail-overlay *, html body ytm-media-item-thumbnail-overlay svg,
             html body .ytm-inline-player-controls *, html body .ytm-inline-player-controls svg,
             html body .inline-player-overlay *, html body .inline-player-overlay svg,
@@ -359,9 +377,11 @@ object AdBlockScripts {
             html body .yt-badge-shape--thumbnail-default,
             html body .badge-shape-wiz--thumbnail-default,
             html body .yt-badge-shape--thumbnail-badge,
+            html body .yt-badge-shape--overlay,
             html body ytm-thumbnail-overlay-time-status-renderer,
             html body thumbnail-overlay-badge-view-model badge-shape,
-            html body yt-thumbnail-overlay-badge-view-model badge-shape {
+            html body yt-thumbnail-overlay-badge-view-model badge-shape,
+            html body yt-thumbnail-badge-view-model badge-shape {
                 background-color: rgba(0,0,0,0.78) !important;
                 color: #FFFFFF !important;
             }
@@ -664,9 +684,27 @@ object AdBlockScripts {
                         display: flex !important;
                         flex-wrap: nowrap !important;
                         align-items: center !important;
+                        max-width: 100% !important;
+                        overflow: visible !important;
                     }
                     .mochi-watch-action-row > :not(.mochi-actions-bar):not(.mochi-actions-bar-wrap) {
                         flex-shrink: 0 !important;
+                    }
+                    .mochi-actions-bar-wrap {
+                        flex: 1 1 0 !important;
+                        min-width: 0 !important;
+                        overflow-x: auto !important;
+                        overflow-y: hidden !important;
+                        -webkit-overflow-scrolling: touch !important;
+                        touch-action: pan-x pan-y !important;
+                        margin-left: 8px !important;
+                    }
+                    .mochi-actions-bar-wrap .mochi-actions-bar {
+                        display: inline-flex !important;
+                        flex: 0 0 auto !important;
+                        width: max-content !important;
+                        overflow: visible !important;
+                        margin: 0 !important;
                     }
                     .mochi-actions-bar {
                         flex: 1 1 0 !important;
@@ -679,19 +717,12 @@ object AdBlockScripts {
                         overflow-x: auto !important;
                         overflow-y: hidden !important;
                         -webkit-overflow-scrolling: touch !important;
-                        padding: 0 2px !important;
+                        touch-action: pan-x pan-y !important;
+                        padding: 0 4px 0 2px !important;
                         margin: 0 0 0 8px !important;
                         background: transparent !important;
                         border: none !important;
                         box-sizing: border-box !important;
-                    }
-                    .mochi-actions-bar-wrap {
-                        flex: 1 1 0 !important;
-                        min-width: 0 !important;
-                        overflow-x: auto !important;
-                        overflow-y: hidden !important;
-                        -webkit-overflow-scrolling: touch !important;
-                        margin-left: 8px !important;
                     }
                     .mochi-like-wrap,
                     .mochi-dislike-wrap {
@@ -968,9 +999,10 @@ object AdBlockScripts {
                     if (window.__mochiIsPlayer && target && isBrowseTarget(String(target))) {
                         try {
                             var absUrl = new URL(String(target), location.href).href;
-                            if (window.MochiBridge && window.MochiBridge.openBrowseFromPlayer) {
-                                window.MochiBridge.openBrowseFromPlayer(absUrl);
-                                return;
+                            if (window.MochiBridge && window.MochiBridge.onPlayerEscapedToBrowse) {
+                                var r0 = rawPush.apply(this, arguments);
+                                window.MochiBridge.onPlayerEscapedToBrowse(absUrl);
+                                return r0;
                             }
                         } catch (e) {}
                     }
@@ -984,9 +1016,10 @@ object AdBlockScripts {
                     if (window.__mochiIsPlayer && target && isBrowseTarget(String(target))) {
                         try {
                             var absUrl = new URL(String(target), location.href).href;
-                            if (window.MochiBridge && window.MochiBridge.openBrowseFromPlayer) {
-                                window.MochiBridge.openBrowseFromPlayer(absUrl);
-                                return;
+                            if (window.MochiBridge && window.MochiBridge.onPlayerEscapedToBrowse) {
+                                var r1 = rawReplace.apply(this, arguments);
+                                window.MochiBridge.onPlayerEscapedToBrowse(absUrl);
+                                return r1;
                             }
                         } catch (e) {}
                     }
@@ -1156,8 +1189,17 @@ object AdBlockScripts {
                         var links = document.querySelectorAll('a[href*="/shorts/"]:not([data-mochi-chk])');
                         for (var i = 0; i < links.length; i++) {
                             links[i].setAttribute('data-mochi-chk', '1');
-                            var card = links[i].closest('ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytm-video-with-context-renderer, ytm-compact-video-renderer');
+                            var card = links[i].closest('grid-shelf-view-model, ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytm-video-with-context-renderer, ytm-compact-video-renderer');
                             if (card && card.style.display !== 'none') card.style.display = 'none';
+                        }
+                        var shelfHdrs = document.querySelectorAll('ytm-shelf-header-renderer:not([data-mochi-sh]), yt-shelf-header-layout:not([data-mochi-sh]), yt-section-header-view-model:not([data-mochi-sh])');
+                        for (var s = 0; s < shelfHdrs.length; s++) {
+                            shelfHdrs[s].setAttribute('data-mochi-sh', '1');
+                            var st = (shelfHdrs[s].textContent || '').trim();
+                            if (/^shorts$/i.test(st)) {
+                                var shWrap = shelfHdrs[s].closest('grid-shelf-view-model, ytm-reel-shelf-renderer, ytm-rich-section-renderer') || shelfHdrs[s];
+                                if (shWrap && shWrap.style.display !== 'none') shWrap.style.display = 'none';
+                            }
                         }
                     }
                     fixChipGap();

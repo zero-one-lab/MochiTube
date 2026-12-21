@@ -5,12 +5,11 @@ import android.graphics.Color
 
 enum class AppearanceMode(val id: String, val label: String) {
     LIGHT("light", "☀️ Sáng"),
-    DARK("dark", "🌙 Tối"),
-    AMOLED("amoled", "🖤 AMOLED");
+    DARK("dark", "🌙 Tối");
 
     companion object {
         fun fromId(id: String?): AppearanceMode =
-            entries.firstOrNull { it.id == id } ?: DARK
+            if (id == "light") LIGHT else DARK
     }
 }
 
@@ -37,13 +36,11 @@ data class AppTheme(
     fun surfaceHex(mode: AppearanceMode): String = when (mode) {
         AppearanceMode.LIGHT -> lightSurfaceHex
         AppearanceMode.DARK -> surfaceHex
-        AppearanceMode.AMOLED -> "#000000"
     }
 
     fun cardHex(mode: AppearanceMode): String = when (mode) {
         AppearanceMode.LIGHT -> lightCardHex
         AppearanceMode.DARK -> cardHex
-        AppearanceMode.AMOLED -> "#111116"
     }
 
     fun surfaceColor(mode: AppearanceMode): Int = Color.parseColor(surfaceHex(mode))
@@ -87,73 +84,15 @@ object AppPrefs {
     val THEMES: List<AppTheme> = listOf(
         AppTheme(
             id = "mochi_pink",
-            name = "Mochi Hồng",
+            name = "MochiTube",
             accentHex = "#FF3B6B",
             accentSoftHex = "#FF7AA2",
             lightAccentHex = "#E11D55",
             lightAccentSoftHex = "#FB7185",
-            surfaceHex = "#0E0E12",
-            cardHex = "#18181F",
-            lightSurfaceHex = "#FFF8FA"
-        ),
-        AppTheme(
-            id = "matcha",
-            name = "Matcha",
-            accentHex = "#22C55E",
-            accentSoftHex = "#6EE7B7",
-            lightAccentHex = "#16A34A",
-            lightAccentSoftHex = "#4ADE80",
-            surfaceHex = "#0C110E",
-            cardHex = "#151D18",
-            lightSurfaceHex = "#F5FBF7",
-            onAccentDark = true
-        ),
-        AppTheme(
-            id = "lavender",
-            name = "Oải Hương",
-            accentHex = "#A855F7",
-            accentSoftHex = "#D8B4FE",
-            lightAccentHex = "#8B5CF6",
-            lightAccentSoftHex = "#C084FC",
-            surfaceHex = "#0F0D14",
-            cardHex = "#1A1624",
-            lightSurfaceHex = "#FAF7FF"
-        ),
-        AppTheme(
-            id = "ocean",
-            name = "Biển Sâu",
-            accentHex = "#38BDF8",
-            accentSoftHex = "#7DD3FC",
-            lightAccentHex = "#0284C7",
-            lightAccentSoftHex = "#38BDF8",
-            surfaceHex = "#0B1016",
-            cardHex = "#141C26",
-            lightSurfaceHex = "#F4FAFF",
-            onAccentDark = true
-        ),
-        AppTheme(
-            id = "sunset",
-            name = "Hoàng Hôn",
-            accentHex = "#FB923C",
-            accentSoftHex = "#FDBA74",
-            lightAccentHex = "#EA580C",
-            lightAccentSoftHex = "#FB923C",
-            surfaceHex = "#120E0C",
-            cardHex = "#1E1714",
-            lightSurfaceHex = "#FFF8F3",
-            onAccentDark = true
-        ),
-        AppTheme(
-            id = "mono",
-            name = "Tối Giản",
-            accentHex = "#F4F4F5",
-            accentSoftHex = "#A1A1AA",
-            lightAccentHex = "#18181B",
-            lightAccentSoftHex = "#52525B",
-            surfaceHex = "#0D0D0F",
-            cardHex = "#18181B",
-            lightSurfaceHex = "#F6F6F9",
-            onAccentDark = true
+            surfaceHex = "#0F0F12",
+            cardHex = "#1B1B22",
+            lightSurfaceHex = "#FFFFFF",
+            lightCardHex = "#F4F4F6"
         )
     )
 
@@ -166,23 +105,19 @@ object AppPrefs {
             .edit().putString(KEY_THEME_ID, id).apply()
     }
 
-    fun getTheme(context: Context): AppTheme {
-        val id = getThemeId(context)
-        return THEMES.firstOrNull { it.id == id } ?: THEMES.first()
-    }
+    fun getTheme(context: Context): AppTheme = THEMES.first()
 
     fun getAppearanceMode(context: Context): AppearanceMode {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getString(KEY_APPEARANCE, null)
-        if (saved != null) return AppearanceMode.fromId(saved)
-        return if (prefs.getBoolean(KEY_OLED_BLACK, false)) AppearanceMode.AMOLED else AppearanceMode.DARK
+        return AppearanceMode.fromId(saved)
     }
 
     fun setAppearanceMode(context: Context, mode: AppearanceMode) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_APPEARANCE, mode.id)
-            .putBoolean(KEY_OLED_BLACK, mode == AppearanceMode.AMOLED)
+            .putBoolean(KEY_OLED_BLACK, false)
             .apply()
     }
 
@@ -204,10 +139,10 @@ object AppPrefs {
             .edit().putBoolean(KEY_HIDE_SHORTS, enabled).apply()
     }
 
-    fun isOledBlack(context: Context): Boolean = getAppearanceMode(context) == AppearanceMode.AMOLED
+    fun isOledBlack(context: Context): Boolean = false
 
     fun setOledBlack(context: Context, enabled: Boolean) {
-        setAppearanceMode(context, if (enabled) AppearanceMode.AMOLED else AppearanceMode.DARK)
+        setAppearanceMode(context, AppearanceMode.DARK)
     }
 
     fun isSponsorBlockEnabled(context: Context): Boolean =
