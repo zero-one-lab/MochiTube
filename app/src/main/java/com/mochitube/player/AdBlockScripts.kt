@@ -477,7 +477,8 @@ object AdBlockScripts {
             .ytp-cards-teaser, .ytp-cards-button, .iv-branding,
             ytm-product-carousel-renderer, ytm-merch-shelf-renderer, ytm-shopping-carousel-renderer,
             .ytp-suggested-action, .ytp-suggested-action-badge,
-            button[aria-label*="Thanks" i], button[aria-label*="Cảm ơn" i] {
+            ytm-slim-video-action-bar-renderer button[aria-label*="Thanks" i],
+            ytm-slim-video-action-bar-renderer button[aria-label*="Cảm ơn" i] {
                 display: none !important;
                 opacity: 0 !important;
                 pointer-events: none !important;

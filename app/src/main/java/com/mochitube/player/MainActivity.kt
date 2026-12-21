@@ -3553,7 +3553,7 @@ class MainActivity : AppCompatActivity() {
                 "if((window.scrollY||0)<=90){window.__mochiUserScrolled=false;window.scrollTo(0,0);}" +
                 "if(!window.__mochiPlayerBrowseHook){window.__mochiPlayerBrowseHook=true;" +
                 "var isPlayerBrowsePath=function(u){try{var p=new URL(u,location.href).pathname||'';if(p.indexOf('/watch')===0||p.indexOf('/live/')===0)return false;return p.indexOf('/@')===0||p.indexOf('/channel/')===0||p.indexOf('/c/')===0||p.indexOf('/user/')===0||p.indexOf('/results')===0||p.indexOf('/feed/')===0||p.indexOf('/playlist')===0||p.indexOf('/shorts')===0;}catch(e){return false;}};" +
-                "var closeSheets=function(){try{var bd=document.querySelector('tp-yt-iron-overlay-backdrop,.bottom-sheet-backdrop,.dialog-backdrop');if(bd)bd.click();document.querySelectorAll('ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,yt-sheet-view-model').forEach(function(s){if(s.parentElement&&s.offsetHeight>0){s.style.display='none';setTimeout(function(){s.style.display='';},600);}});}catch(e){}};" +
+                "var closeSheets=function(){try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));var bds=document.querySelectorAll('tp-yt-iron-overlay-backdrop,.bottom-sheet-backdrop,.dialog-backdrop,[class*=\"scrim\"],[class*=\"backdrop\"]');for(var bi=0;bi<bds.length;bi++){if(bds[bi].offsetHeight>0){try{bds[bi].click();}catch(e){}}}}catch(e){}};" +
                 "var routeBrowse=function(u,e){if(e){e.preventDefault();e.stopImmediatePropagation();}closeSheets();if(window.MochiBridge&&window.MochiBridge.openBrowseFromPlayer){window.MochiBridge.openBrowseFromPlayer(u);}};" +
                 "document.addEventListener('click',function(e){" +
                 "var t=e.target;if(!t||!t.closest)return;" +
@@ -3817,12 +3817,14 @@ class MainActivity : AppCompatActivity() {
             "var h=Math.round(pc.getBoundingClientRect().bottom);" +
             "if(h<80)return;" +
             "document.documentElement.style.setProperty('--mochi-player-bottom',h+'px');" +
-            "var panels=document.querySelectorAll('ytm-engagement-panel-section-list-renderer[visibility=\"ENGAGEMENT_PANEL_VISIBILITY_EXPANDED\"],ytm-engagement-panel[visibility=\"ENGAGEMENT_PANEL_VISIBILITY_EXPANDED\"]');" +
+            "var panels=document.querySelectorAll('ytm-engagement-panel,ytm-engagement-panel-section-list-renderer,.engagement-panel-container');" +
             "for(var i=0;i<panels.length;i++){" +
             "var p=panels[i];" +
             "if(p.offsetHeight<100)continue;" +
+            "var hasClose=!!p.querySelector('button[aria-label*=\"Đóng\" i],button[aria-label*=\"Close\" i],ytm-engagement-panel-title-header-renderer');" +
+            "if(!hasClose)continue;" +
             "var pr=p.getBoundingClientRect();" +
-            "if(pr.top>=window.innerHeight-60)continue;" +
+            "if(pr.top<0||pr.top>=window.innerHeight-60)continue;" +
             "var cur=p;" +
             "for(var d=0;d<4&&cur&&cur!==document.body;d++){" +
             "if(cur.querySelector&&cur.querySelector('#player-container-id,ytm-slim-video-metadata-section-renderer,ytm-single-column-watch-next-results-renderer'))break;" +
