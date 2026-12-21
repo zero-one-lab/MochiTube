@@ -83,6 +83,9 @@ object AdBlockScripts {
             html body ytm-bottom-sheet-renderer,
             html body bottom-sheet-layout,
             html body .bottom-sheet-container,
+            html body yt-sheet-view-model,
+            html body yt-contextual-sheet-layout,
+            html body yt-list-view-model,
             html body tp-yt-paper-dialog,
             html body yt-dialog-view-model,
             html body yt-confirm-dialog-renderer,
@@ -91,6 +94,20 @@ object AdBlockScripts {
                 background-color: $cardColor !important;
                 background-image: none !important;
                 color: #14141C !important;
+            }
+            html body yt-sheet-view-model *,
+            html body yt-contextual-sheet-layout *,
+            html body yt-list-view-model *,
+            html body yt-list-item-view-model,
+            html body yt-list-item-view-model *,
+            html body ytm-bottom-sheet-renderer *,
+            html body bottom-sheet-layout * {
+                color: #14141C !important;
+            }
+            html body yt-list-item-view-model .yt-core-attributed-string--link-inherit-color,
+            html body yt-list-item-view-model .secondary-text,
+            html body yt-list-item-view-model [class*="subtitle"] {
+                color: #5E5E70 !important;
             }
             html body .dialog-container {
                 background-color: transparent !important;
@@ -231,8 +248,9 @@ object AdBlockScripts {
             html body ytm-creator-heart-renderer,
             html body creator-heart-view-model,
             html body [class*="creator-heart"],
-            html body [aria-label*="tim" i],
-            html body [aria-label*="Heart" i],
+            html body button[aria-label*="trái tim" i],
+            html body button[aria-label*="thả tim" i],
+            html body button[aria-label*="Hearted by" i],
             html body ytm-comment-view-model button[disabled],
             html body comment-view-model button[disabled],
             html body ytm-comment-renderer button[disabled],
@@ -252,54 +270,84 @@ object AdBlockScripts {
             html body ytm-creator-heart-renderer svg path,
             html body creator-heart-view-model svg path,
             html body [class*="creator-heart"] svg path,
-            html body [aria-label*="tim" i] svg path,
-            html body [aria-label*="Heart" i] svg path,
+            html body button[aria-label*="trái tim" i] svg path,
+            html body button[aria-label*="thả tim" i] svg path,
+            html body button[aria-label*="Hearted by" i] svg path,
             html body .creator-heart-icon path {
                 fill: #FF0033 !important;
                 stroke: #FFFFFF !important;
                 stroke-width: 1.2px !important;
+            }
+            html body ytm-menu-renderer,
+            html body .media-item-menu,
+            html body .compact-media-item-menu,
+            html body ytm-menu-renderer button,
+            html body ytm-menu-renderer .icon-button,
+            html body .details ytm-menu-renderer {
+                background-color: transparent !important;
+                background-image: none !important;
+                box-shadow: none !important;
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline,
             html body ytm-browse button-view-model button,
             html body ytm-browse yt-button-view-model button,
             html body ytm-browse yt-subscribe-button-view-model button,
-            html body ytm-browse ytm-subscribe-button-renderer button {
+            html body ytm-browse ytm-subscribe-button-renderer button,
+            html body ytm-watch yt-subscribe-button-view-model button,
+            html body ytm-watch ytm-subscribe-button-renderer button,
+            html body ytm-slim-video-action-bar-renderer button,
+            html body ytm-slim-video-action-bar-renderer .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled {
                 background-color: rgba(0,0,0,0.06) !important;
+                background-image: none !important;
                 border: 1px solid rgba(0,0,0,0.08) !important;
                 color: #14141C !important;
             }
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
             html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline *,
             html body ytm-browse button-view-model button *,
-            html body ytm-browse yt-button-view-model button * {
+            html body ytm-browse yt-button-view-model button *,
+            html body ytm-browse yt-subscribe-button-view-model button *,
+            html body ytm-browse ytm-subscribe-button-renderer button *,
+            html body ytm-watch yt-subscribe-button-view-model button *,
+            html body ytm-watch ytm-subscribe-button-renderer button *,
+            html body ytm-slim-video-action-bar-renderer button * {
                 color: #14141C !important;
             }
-            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled,
-            html body ytm-browse .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled {
-                background-color: #14141C !important;
-                color: #FFFFFF !important;
+            html body button.mochi-vote-btn,
+            html body button.mochi-other-btn,
+            html body ytm-slim-video-action-bar-renderer button.mochi-vote-btn,
+            html body ytm-slim-video-action-bar-renderer button.mochi-other-btn {
+                background-color: rgba(0,0,0,0.06) !important;
+                background-image: none !important;
+                border: none !important;
+                color: #14141C !important;
             }
-            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled *,
-            html body ytm-browse .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled * {
-                color: #FFFFFF !important;
-                fill: #FFFFFF !important;
+            html body button.mochi-vote-btn *,
+            html body button.mochi-other-btn * {
+                color: #14141C !important;
             }
-            html body ytm-browse yt-thumbnail-view-model *, html body ytm-browse yt-thumbnail-view-model svg,
-            html body ytm-watch yt-thumbnail-view-model *, html body ytm-watch yt-thumbnail-view-model svg,
-            html body ytm-search yt-thumbnail-view-model *, html body ytm-search yt-thumbnail-view-model svg,
-            html body ytm-browse ytm-thumbnail-cover *, html body ytm-browse ytm-thumbnail-cover svg,
-            html body ytm-watch ytm-thumbnail-cover *, html body ytm-watch ytm-thumbnail-cover svg,
-            html body ytm-browse .media-item-thumbnail-container *, html body ytm-watch .media-item-thumbnail-container *,
-            html body ytm-browse ytm-thumbnail-overlay-time-status-renderer, html body ytm-browse ytm-thumbnail-overlay-time-status-renderer *,
-            html body ytm-watch ytm-thumbnail-overlay-time-status-renderer, html body ytm-watch ytm-thumbnail-overlay-time-status-renderer *,
-            html body ytm-browse thumbnail-overlay-badge-view-model *, html body ytm-watch thumbnail-overlay-badge-view-model *,
-            html body ytm-browse yt-thumbnail-overlay-badge-view-model *, html body ytm-watch yt-thumbnail-overlay-badge-view-model *,
-            html body ytm-browse .yt-badge-shape--thumbnail-default, html body ytm-browse .yt-badge-shape--thumbnail-default *,
-            html body ytm-watch .yt-badge-shape--thumbnail-default, html body ytm-watch .yt-badge-shape--thumbnail-default *,
-            html body ytm-browse .badge-shape-wiz--thumbnail-default, html body ytm-browse .badge-shape-wiz--thumbnail-default *,
-            html body ytm-watch .badge-shape-wiz--thumbnail-default, html body ytm-watch .badge-shape-wiz--thumbnail-default *,
-            html body ytm-browse badge-shape *, html body ytm-watch badge-shape *,
+            html body yt-thumbnail-view-model badge-shape,
+            html body yt-thumbnail-view-model badge-shape *,
+            html body ytm-thumbnail-cover badge-shape,
+            html body ytm-thumbnail-cover badge-shape *,
+            html body .media-item-thumbnail-container badge-shape,
+            html body .media-item-thumbnail-container badge-shape *,
+            html body yt-thumbnail-view-model *, html body yt-thumbnail-view-model svg,
+            html body ytm-thumbnail-cover *, html body ytm-thumbnail-cover svg,
+            html body .media-item-thumbnail-container *,
+            html body ytm-thumbnail-overlay-time-status-renderer,
+            html body ytm-thumbnail-overlay-time-status-renderer *,
+            html body thumbnail-overlay-badge-view-model,
+            html body thumbnail-overlay-badge-view-model *,
+            html body yt-thumbnail-overlay-badge-view-model,
+            html body yt-thumbnail-overlay-badge-view-model *,
+            html body .yt-badge-shape--thumbnail-default,
+            html body .yt-badge-shape--thumbnail-default *,
+            html body .badge-shape-wiz--thumbnail-default,
+            html body .badge-shape-wiz--thumbnail-default *,
+            html body .yt-badge-shape--thumbnail-badge,
+            html body .yt-badge-shape--thumbnail-badge *,
             html body ytm-media-item-thumbnail-overlay *, html body ytm-media-item-thumbnail-overlay svg,
             html body .ytm-inline-player-controls *, html body .ytm-inline-player-controls svg,
             html body .inline-player-overlay *, html body .inline-player-overlay svg,
@@ -308,13 +356,26 @@ object AdBlockScripts {
             html body .player-container *, html body .player-container svg {
                 color: #FFFFFF !important;
             }
-            html body ytm-browse .yt-badge-shape--thumbnail-default,
-            html body ytm-watch .yt-badge-shape--thumbnail-default,
-            html body ytm-browse .badge-shape-wiz--thumbnail-default,
-            html body ytm-watch .badge-shape-wiz--thumbnail-default,
-            html body ytm-browse ytm-thumbnail-overlay-time-status-renderer,
-            html body ytm-watch ytm-thumbnail-overlay-time-status-renderer {
+            html body .yt-badge-shape--thumbnail-default,
+            html body .badge-shape-wiz--thumbnail-default,
+            html body .yt-badge-shape--thumbnail-badge,
+            html body ytm-thumbnail-overlay-time-status-renderer,
+            html body thumbnail-overlay-badge-view-model badge-shape,
+            html body yt-thumbnail-overlay-badge-view-model badge-shape {
                 background-color: rgba(0,0,0,0.78) !important;
+                color: #FFFFFF !important;
+            }
+            html body #player-container-id .yt-spec-button-shape-next--filled,
+            html body #player-container-id .yt-spec-button-shape-next--filled * {
+                color: #14141C !important;
+            }
+            html body #player-container-id .yt-spec-button-shape-next--tonal,
+            html body #player-container-id .yt-spec-button-shape-next--tonal *,
+            html body #player-container-id .player-controls-overlay *,
+            html body #player-container-id .ytp-chrome-bottom *,
+            html body #player-container-id .ytp-chrome-top *,
+            html body #player-container-id .icon-button,
+            html body #player-container-id .icon-button * {
                 color: #FFFFFF !important;
             }
             html body ytm-browse [role="tab"],
@@ -892,14 +953,42 @@ object AdBlockScripts {
                 };
                 window.addEventListener('popstate', syncUrl);
                 window.addEventListener('yt-navigate-finish', syncUrl);
+                var isBrowseTarget = function(u) {
+                    if (!u) return false;
+                    try {
+                        var p = new URL(u, location.href).pathname || '';
+                        if (p.indexOf('/watch') === 0 || p.indexOf('/live/') === 0) return false;
+                        return p.indexOf('/@') === 0 || p.indexOf('/channel/') === 0 || p.indexOf('/c/') === 0 || p.indexOf('/user/') === 0 || p.indexOf('/results') === 0 || p.indexOf('/feed/') === 0 || p.indexOf('/playlist') === 0 || p.indexOf('/shorts') === 0;
+                    } catch (e) { return false; }
+                };
                 var rawPush = history.pushState;
                 history.pushState = function() {
+                    var target = arguments.length >= 3 ? arguments[2] : '';
+                    if (window.__mochiIsPlayer && target && isBrowseTarget(String(target))) {
+                        try {
+                            var absUrl = new URL(String(target), location.href).href;
+                            if (window.MochiBridge && window.MochiBridge.openBrowseFromPlayer) {
+                                window.MochiBridge.openBrowseFromPlayer(absUrl);
+                                return;
+                            }
+                        } catch (e) {}
+                    }
                     var r = rawPush.apply(this, arguments);
                     syncUrl();
                     return r;
                 };
                 var rawReplace = history.replaceState;
                 history.replaceState = function() {
+                    var target = arguments.length >= 3 ? arguments[2] : '';
+                    if (window.__mochiIsPlayer && target && isBrowseTarget(String(target))) {
+                        try {
+                            var absUrl = new URL(String(target), location.href).href;
+                            if (window.MochiBridge && window.MochiBridge.openBrowseFromPlayer) {
+                                window.MochiBridge.openBrowseFromPlayer(absUrl);
+                                return;
+                            }
+                        } catch (e) {}
+                    }
                     var r = rawReplace.apply(this, arguments);
                     syncUrl();
                     return r;

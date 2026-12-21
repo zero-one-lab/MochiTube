@@ -36,6 +36,7 @@ class BackgroundPlayService : Service() {
         const val NOTIF_ID = 1001
 
         const val ACTION_UPDATE = "com.mochitube.player.ACTION_BG_UPDATE"
+        const val ACTION_STOP = "com.mochitube.player.ACTION_BG_STOP"
         const val ACTION_PLAY = "com.mochitube.player.ACTION_MEDIA_PLAY"
         const val ACTION_PAUSE = "com.mochitube.player.ACTION_MEDIA_PAUSE"
         const val ACTION_PLAY_PAUSE = "com.mochitube.player.ACTION_MEDIA_PLAY_PAUSE"
@@ -98,9 +99,35 @@ class BackgroundPlayService : Service() {
             })
             isActive = true
         }
+        syncSessionState()
+        ensureForeground(buildNotification())
+    }
+
+    private fun ensureForeground(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            ensureForeground(buildNotification())
+            releaseWakeLock()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_PLAY_PAUSE -> {
                 isPlaying = !isPlaying
@@ -149,16 +176,7 @@ class BackgroundPlayService : Service() {
         }
 
         syncSessionState()
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIF_ID, notification)
-        }
+        ensureForeground(buildNotification())
         return START_STICKY
     }
 

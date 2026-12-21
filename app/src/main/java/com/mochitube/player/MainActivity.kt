@@ -366,12 +366,25 @@ class MainActivity : AppCompatActivity() {
     private fun isWatchLikeUrl(url: String): Boolean =
         url.contains("/watch", ignoreCase = true) || url.contains("/live/", ignoreCase = true)
 
-    private fun isBrowseRoute(url: String): Boolean =
-        url.contains("youtube.com/@") ||
-            url.contains("youtube.com/channel/") ||
-            url.contains("youtube.com/c/") ||
-            url.contains("youtube.com/results") ||
-            url.contains("youtube.com/feed/")
+    private fun isBrowseRoute(url: String): Boolean {
+        if (isWatchLikeUrl(url)) return false
+        return url.contains("youtube.com/@", ignoreCase = true) ||
+            url.contains("youtube.com/channel/", ignoreCase = true) ||
+            url.contains("youtube.com/c/", ignoreCase = true) ||
+            url.contains("youtube.com/user/", ignoreCase = true) ||
+            url.contains("youtube.com/results", ignoreCase = true) ||
+            url.contains("youtube.com/feed/", ignoreCase = true) ||
+            url.contains("youtube.com/playlist", ignoreCase = true) ||
+            url.contains("youtube.com/shorts", ignoreCase = true)
+    }
+
+    private fun openBrowseUrlFromPlayer(url: String) {
+        if (url.isBlank()) return
+        if (playerState == PlayerState.EXPANDED) {
+            minimizePlayer()
+        }
+        browseWebView.loadUrl(url)
+    }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1156,7 +1169,7 @@ class MainActivity : AppCompatActivity() {
 
         val currentUrl = playerWebView.url ?: ""
         val canTrySpa = playerWarmed &&
-            currentUrl.contains("m.youtube.com", ignoreCase = true) &&
+            isWatchLikeUrl(currentUrl) &&
             isWatchLikeUrl(url)
 
         if (!canTrySpa) {
@@ -1182,7 +1195,7 @@ class MainActivity : AppCompatActivity() {
             "var ps=document.getElementById('mochi-pip-css');if(ps)ps.remove();" +
             "window.__mochiInPip=false;window.__mochiInMini=false;window.__mochiInBg=false;" +
             "window.__mochiViewHidden=false;window.__mochiManualPause=false;" +
-            "window.__mochiReadySentFor='';window.__mochiNavFinished=false;" +
+            "window.__mochiReadySentFor='';window.__mochiNavFinished=false;window.__mochiUserScrolled=false;window.scrollTo(0,0);" +
             "window.__mochiPendingVid='$safeVid';window.__mochiUnmuteUntil=Date.now()+4500;" +
             "var app=document.querySelector('ytm-app');" +
             "if(!app||location.hostname.indexOf('youtube.com')===-1)return 'FALLBACK';" +
@@ -1248,8 +1261,16 @@ class MainActivity : AppCompatActivity() {
         playerLoadingOverlay.layoutParams = expandedPlayerLp()
         playerWebView.visibility = View.VISIBLE
         pauseBrowseWebView()
-        if (reloadUrl != null) {
-            navigatePlayerTo(reloadUrl)
+        val effectiveReload = reloadUrl ?: run {
+            val curUrl = playerWebView.url.orEmpty()
+            if (curUrl.isNotEmpty() && !isWatchLikeUrl(curUrl) && isWatchLikeUrl(currentWatchUrl)) {
+                currentWatchUrl
+            } else {
+                null
+            }
+        }
+        if (effectiveReload != null) {
+            navigatePlayerTo(effectiveReload)
         } else {
             setVideoOnlyCss(active = false, force = true)
             hidePlayerLoadingMaskImmediate()
@@ -3368,6 +3389,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openBrowseFromPlayer(url: String) {
+            if (!isPlayer || !url.startsWith("http")) return
+            runOnUiThread { openBrowseUrlFromPlayer(url) }
+        }
+
+        @JavascriptInterface
         fun onUrlChanged(url: String) {
             if (!url.startsWith("http")) return
             runOnUiThread {
@@ -3384,9 +3411,20 @@ class MainActivity : AppCompatActivity() {
                             cancelNavFallback()
                             applyPlayerScripts(playerWebView, force = true)
                         }
-                    } else if (playerState == PlayerState.EXPANDED && isBrowseRoute(url)) {
-                        minimizePlayer()
-                        browseWebView.loadUrl(url)
+                    } else if (hasActiveVideo() && isBrowseRoute(url)) {
+                        val savedWatch = currentWatchUrl
+                        openBrowseUrlFromPlayer(url)
+                        if (isWatchLikeUrl(savedWatch)) {
+                            playerWebView.post {
+                                if (!isFinishing && !isDestroyed && hasActiveVideo()) {
+                                    if (playerWebView.canGoBack()) {
+                                        playerWebView.goBack()
+                                    } else {
+                                        playerWebView.loadUrl(savedWatch)
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
                     if (isWatchLikeUrl(url)) {
@@ -3402,6 +3440,8 @@ class MainActivity : AppCompatActivity() {
         fun onMediaStateChanged(title: String, playing: Boolean) {
             if (!isPlayer || !hasActiveVideo()) return
             runOnUiThread {
+                val curPlayerUrl = playerWebView.url.orEmpty()
+                if (curPlayerUrl.isNotEmpty() && !isWatchLikeUrl(curPlayerUrl)) return@runOnUiThread
                 val cleaned = title.replace(" - YouTube", "").trim()
                 val changed = (cleaned.isNotEmpty() && cleaned != currentTitle) || playing != isMediaPlaying
                 if (cleaned.isNotEmpty()) currentTitle = cleaned
@@ -3498,6 +3538,7 @@ class MainActivity : AppCompatActivity() {
         val bridgeJs = buildString {
             append(
                 "(function(){" +
+                "window.__mochiIsPlayer=true;" +
                 "window.__mochiPreferHd=$preferHd;" +
                 "window.__mochiSbEnabled=$sbEnabled;" +
                 "window.__mochiDislikeEnabled=$showDislike;" +
@@ -3509,7 +3550,24 @@ class MainActivity : AppCompatActivity() {
                 "window.__mochiSleepEnd=$sleepEndOfVideo;" +
                 "window.__mochiUnmuteUntil=Date.now()+4500;" +
                 "window.__mochiReadySentFor='';" +
-                "if((window.scrollY||0)<=90){window.__mochiUserScrolled=false;window.scrollTo(0,0);}"
+                "if((window.scrollY||0)<=90){window.__mochiUserScrolled=false;window.scrollTo(0,0);}" +
+                "if(!window.__mochiPlayerBrowseHook){window.__mochiPlayerBrowseHook=true;" +
+                "var isPlayerBrowsePath=function(u){try{var p=new URL(u,location.href).pathname||'';if(p.indexOf('/watch')===0||p.indexOf('/live/')===0)return false;return p.indexOf('/@')===0||p.indexOf('/channel/')===0||p.indexOf('/c/')===0||p.indexOf('/user/')===0||p.indexOf('/results')===0||p.indexOf('/feed/')===0||p.indexOf('/playlist')===0||p.indexOf('/shorts')===0;}catch(e){return false;}};" +
+                "var closeSheets=function(){try{var bd=document.querySelector('tp-yt-iron-overlay-backdrop,.bottom-sheet-backdrop,.dialog-backdrop');if(bd)bd.click();document.querySelectorAll('ytm-bottom-sheet-renderer,bottom-sheet-layout,.bottom-sheet-container,yt-sheet-view-model').forEach(function(s){if(s.parentElement&&s.offsetHeight>0){s.style.display='none';setTimeout(function(){s.style.display='';},600);}});}catch(e){}};" +
+                "var routeBrowse=function(u,e){if(e){e.preventDefault();e.stopImmediatePropagation();}closeSheets();if(window.MochiBridge&&window.MochiBridge.openBrowseFromPlayer){window.MochiBridge.openBrowseFromPlayer(u);}};" +
+                "document.addEventListener('click',function(e){" +
+                "var t=e.target;if(!t||!t.closest)return;" +
+                "if(t.closest('#player-container-id,button.yt-spec-button-shape-next,yt-subscribe-button-view-model,ytm-subscribe-button-renderer,like-button-view-model,dislike-button-view-model'))return;" +
+                "var a=t.closest('a[href]');" +
+                "if(a&&a.href&&isPlayerBrowsePath(a.href)){routeBrowse(a.href,e);return;}" +
+                "var item=t.closest('yt-list-item-view-model,ytm-bottom-sheet-renderer [role=\"menuitem\"],bottom-sheet-layout [role=\"button\"],yt-sheet-view-model [role=\"listitem\"]');" +
+                "if(item){var ia=item.querySelector('a[href]');if(ia&&ia.href&&isPlayerBrowsePath(ia.href)){routeBrowse(ia.href,e);return;}" +
+                "var txt=(item.textContent||'');var hm=txt.match(/@([A-Za-z0-9._-]{2,})/);if(hm){routeBrowse('https://m.youtube.com/@'+hm[1],e);return;}}" +
+                "},true);" +
+                "window.addEventListener('yt-navigate-start',function(e){" +
+                "try{var d=e&&e.detail;var ep=d&&(d.endpoint||d);var url=(ep&&ep.commandMetadata&&ep.commandMetadata.webCommandMetadata&&ep.commandMetadata.webCommandMetadata.url)||(d&&d.url)||'';" +
+                "if(url&&isPlayerBrowsePath(url)){var abs=new URL(url,location.href).href;routeBrowse(abs,e);}}catch(err){}" +
+                "},true);}"
             )
             append(
                 "var fmtVote=function(n){" +
@@ -3767,14 +3825,16 @@ class MainActivity : AppCompatActivity() {
             "var p=panels[i];" +
             "if(p.offsetHeight<100)continue;" +
             "var cur=p;" +
-            "for(var d=0;d<3&&cur&&cur!==document.body;d++){" +
+            "for(var d=0;d<6&&cur&&cur!==document.body;d++){" +
             "var cs=getComputedStyle(cur);" +
             "if(cs.display!=='none'&&cs.visibility!=='hidden'&&(cs.position==='fixed'||cs.position==='absolute')){" +
             "var r=cur.getBoundingClientRect();" +
             "var gap=Math.round(r.top-h);" +
-            "if(gap>2&&gap<150){" +
+            "if(gap>2&&gap<280){" +
             "cur.style.setProperty('top',h+'px','important');" +
             "cur.style.setProperty('bottom','0px','important');" +
+            "cur.style.setProperty('margin-top','0px','important');" +
+            "cur.style.setProperty('transform','none','important');" +
             "cur.style.setProperty('height','calc(100% - '+h+'px)','important');" +
             "cur.style.setProperty('max-height','calc(100% - '+h+'px)','important');" +
             "}}cur=cur.parentElement;}}};" +
@@ -4336,7 +4396,6 @@ class MainActivity : AppCompatActivity() {
         browseWebView.onPause()
         if (hasActiveVideo() && !isFinishing) {
             playerWebView.evaluateJavascript("window.__mochiInBg=true;", null)
-            if (!bgServiceRunning) startOrUpdateBgService()
         }
     }
 
@@ -4373,8 +4432,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopBgService() {
+        if (!bgServiceRunning) return
         bgServiceRunning = false
-        runCatching { stopService(Intent(this, BackgroundPlayService::class.java)) }
+        val stopIntent = Intent(this, BackgroundPlayService::class.java).apply {
+            action = BackgroundPlayService.ACTION_STOP
+        }
+        runCatching { startService(stopIntent) }.onFailure {
+            runCatching { stopService(Intent(this, BackgroundPlayService::class.java)) }
+        }
     }
 
     private fun askNotificationPermission() {
