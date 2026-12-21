@@ -556,6 +556,50 @@ object AdBlockScripts {
                         margin: 0 !important;
                         box-sizing: border-box !important;
                     }
+                    .mochi-sb-muted {
+                        opacity: 0 !important;
+                        visibility: hidden !important;
+                    }
+                    #mochi-hd-scrub-wrap {
+                        position: absolute !important;
+                        inset: 0 !important;
+                        pointer-events: none !important;
+                        z-index: 9998 !important;
+                        background: rgba(0, 0, 0, 0.34) !important;
+                        display: none !important;
+                    }
+                    #mochi-hd-scrub-wrap.mochi-scrub-on {
+                        display: block !important;
+                    }
+                    #mochi-hd-scrub-card {
+                        position: absolute !important;
+                        bottom: 52px !important;
+                        width: 184px !important;
+                        height: 104px !important;
+                        border-radius: 12px !important;
+                        border: 1.5px solid rgba(255, 255, 255, 0.32) !important;
+                        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.72) !important;
+                        background-color: #111 !important;
+                        background-repeat: no-repeat !important;
+                        overflow: hidden !important;
+                        image-rendering: -webkit-optimize-contrast !important;
+                        will-change: left, background-position !important;
+                    }
+                    #mochi-hd-scrub-time {
+                        position: absolute !important;
+                        left: 50% !important;
+                        bottom: 6px !important;
+                        transform: translateX(-50%) !important;
+                        padding: 2px 8px !important;
+                        border-radius: 999px !important;
+                        background: rgba(0, 0, 0, 0.78) !important;
+                        color: #FFFFFF !important;
+                        font-size: 11.5px !important;
+                        font-weight: 700 !important;
+                        line-height: 1.25 !important;
+                        letter-spacing: 0.02em !important;
+                        white-space: nowrap !important;
+                    }
                     $lightForceRules
                     ::-webkit-scrollbar { display: none !important; }
                     $adRule
