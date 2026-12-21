@@ -26,7 +26,8 @@ object SponsorBlockClient {
             }
         }
         executor.execute {
-            val result = try {
+            // null = lỗi tạm thời (mạng/server): trả rỗng nhưng KHÔNG lưu cache để lần sau thử lại
+            val result: String? = try {
                 val cats = URLEncoder.encode("[\"sponsor\",\"selfpromo\",\"interaction\"]", "UTF-8")
                 val vid = URLEncoder.encode(videoId, "UTF-8")
                 val endpoint = "https://sponsor.ajay.app/api/skipSegments?videoID=$vid&categories=$cats"
@@ -60,15 +61,18 @@ object SponsorBlockClient {
                     compact.toString()
                 } else {
                     conn.disconnect()
-                    "[]"
+                    // 404 nghĩa là video không có đoạn nào được đánh dấu
+                    if (code == HttpURLConnection.HTTP_NOT_FOUND) "[]" else null
                 }
             } catch (_: Exception) {
-                "[]"
+                null
             }
-            synchronized(cacheLock) {
-                cache[videoId] = result
+            if (result != null) {
+                synchronized(cacheLock) {
+                    cache[videoId] = result
+                }
             }
-            onResult(result)
+            onResult(result ?: "[]")
         }
     }
 }

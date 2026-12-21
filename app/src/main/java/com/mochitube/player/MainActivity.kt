@@ -93,6 +93,11 @@ class MainActivity : AppCompatActivity() {
         private const val CODE_MIC = 101
         private const val EXTRA_PREFS = "mochi_extra_prefs"
         private const val KEY_PIP_ENABLED = "pip_enabled"
+        private const val HOME_URL = "https://m.youtube.com/"
+
+        /** Trang nhẹ dùng để làm nóng player; không bao giờ được mở ở WebView duyệt video. */
+        private const val PREWARM_URL = "https://m.youtube.com/results"
+        private const val REFRESH_TIMEOUT_MS = 10_000L
     }
 
     private enum class PlayerState { HIDDEN, EXPANDED, MINI }
@@ -194,6 +199,7 @@ class MainActivity : AppCompatActivity() {
     private var waitingPlayerReveal = false
     private var pendingVideoId = ""
     private val revealFallbackTask = Runnable { revealPlayerNow() }
+    private val refreshTimeoutTask = Runnable { pullRefresh.isRefreshing = false }
 
     @Volatile
     private var adBlockEnabled = true
@@ -202,6 +208,7 @@ class MainActivity : AppCompatActivity() {
     private var audioSaverApplied = false
     private var playerWarmed = false
     private var prewarmScheduled = false
+    private var clearPrewarmHistory = false
     private var pendingBrowseGoBack = false
     private var pendingNavUrl = ""
     private var navFallbackTask: Runnable? = null
@@ -296,20 +303,26 @@ class MainActivity : AppCompatActivity() {
     private fun syncYoutubeThemeCookie(isLight: Boolean) {
         runCatching {
             val cm = CookieManager.getInstance()
-            val targetF6 = if (isLight) "40000" else "400"
             val existing = cm.getCookie("https://m.youtube.com").orEmpty()
             val prefRaw = existing.split(";")
                 .map { it.trim() }
                 .firstOrNull { it.startsWith("PREF=") }
                 ?.removePrefix("PREF=")
                 .orEmpty()
+            val darkBit = 0x400L
+            val oldFlags = prefRaw.split("&")
+                .firstOrNull { it.startsWith("f6=") }
+                ?.removePrefix("f6=")
+                ?.toLongOrNull(16)
+                ?: 0x40000L
+            val flags = if (isLight) (oldFlags or 0x40000L) and darkBit.inv() else (oldFlags or darkBit) and 0x40000L.inv()
+            val targetF6 = flags.toString(16)
             val parts = prefRaw.split("&")
                 .filter { it.isNotBlank() && !it.startsWith("f6=") }
                 .toMutableList()
             parts.add("f6=$targetF6")
             val cookieVal = "PREF=${parts.joinToString("&")}; domain=.youtube.com; path=/; max-age=31536000; SameSite=Lax"
             cm.setCookie("https://m.youtube.com", cookieVal)
-            cm.setCookie("https://www.youtube.com", cookieVal)
             cm.setCookie("https://www.youtube.com", cookieVal)
             cm.flush()
         }
@@ -367,8 +380,17 @@ class MainActivity : AppCompatActivity() {
     private fun isWatchLikeUrl(url: String): Boolean =
         url.contains("/watch", ignoreCase = true) || url.contains("/live/", ignoreCase = true)
 
+    /** `/results` không có từ khóa luôn hiện "Không tìm thấy kết quả" nên không phải trang hợp lệ để duyệt. */
+    private fun isEmptyResultsUrl(url: String): Boolean = runCatching {
+        val u = Uri.parse(url)
+        u.host?.endsWith("youtube.com", ignoreCase = true) == true &&
+            u.path?.trimEnd('/') == "/results" &&
+            u.getQueryParameter("search_query").isNullOrBlank() &&
+            u.getQueryParameter("q").isNullOrBlank()
+    }.getOrDefault(false)
+
     private fun isBrowseRoute(url: String): Boolean {
-        if (isWatchLikeUrl(url)) return false
+        if (isWatchLikeUrl(url) || isEmptyResultsUrl(url)) return false
         return url.contains("youtube.com/@", ignoreCase = true) ||
             url.contains("youtube.com/channel/", ignoreCase = true) ||
             url.contains("youtube.com/c/", ignoreCase = true) ||
@@ -380,11 +402,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openBrowseUrlFromPlayer(url: String) {
-        if (url.isBlank()) return
+        if (url.isBlank() || isEmptyResultsUrl(url)) return
         if (playerState == PlayerState.EXPANDED) {
             minimizePlayer()
         }
         browseWebView.loadUrl(url)
+    }
+
+    private fun refreshBrowsePage() {
+        lastBrowseInjectedUrl = ""
+        pullRefresh.removeCallbacks(refreshTimeoutTask)
+        pullRefresh.postDelayed(refreshTimeoutTask, REFRESH_TIMEOUT_MS)
+        val current = browseWebView.url.orEmpty()
+        if (!current.startsWith("http") || isEmptyResultsUrl(current)) {
+            browseWebView.loadUrl(HOME_URL)
+        } else {
+            browseWebView.reload()
+        }
+    }
+
+    private fun finishBrowseRefresh() {
+        pullRefresh.removeCallbacks(refreshTimeoutTask)
+        pullRefresh.isRefreshing = false
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -522,11 +561,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = fullLp()
             setColorSchemeColors(accentCol())
             setProgressBackgroundColorSchemeColor(themeCardBg())
-            setOnRefreshListener {
-                lastBrowseInjectedUrl = ""
-                browseWebView.reload()
-                postDelayed({ isRefreshing = false }, 1200)
-            }
+            setOnRefreshListener { refreshBrowsePage() }
             setOnChildScrollUpCallback { _, _ ->
                 browseWebView.scrollY > 0 || isShortsPage() || playerState == PlayerState.EXPANDED || fullScreenView != null
             }
@@ -1157,7 +1192,8 @@ class MainActivity : AppCompatActivity() {
         prewarmScheduled = true
         rootFrame.postDelayed({
             if (!isFinishing && !isDestroyed && !playerWarmed && playerState == PlayerState.HIDDEN) {
-                playerWebView.loadUrl("https://m.youtube.com/results")
+                clearPrewarmHistory = true
+                playerWebView.loadUrl(PREWARM_URL)
             }
         }, 1200)
     }
@@ -3158,6 +3194,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncBrowseChrome(url: String) {
+        if (isEmptyResultsUrl(url)) {
+            browseWebView.loadUrl(HOME_URL)
+            return
+        }
         activeBrowseUrl = url
         if (isInPip() || fullScreenView != null) {
             setBarsVisible(false, false)
@@ -3301,7 +3341,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onPlayerEscapedToBrowse(url: String) {
-            if (!isPlayer || !url.startsWith("http")) return
+            if (!isPlayer || !url.startsWith("http") || isEmptyResultsUrl(url)) return
             runOnUiThread {
                 val savedWatch = currentWatchUrl
                 openBrowseUrlFromPlayer(url)
@@ -3477,7 +3517,7 @@ class MainActivity : AppCompatActivity() {
                 "window.__mochiReadySentFor='';" +
                 "if((window.scrollY||0)<=90){window.__mochiUserScrolled=false;window.scrollTo(0,0);}" +
                 "if(!window.__mochiPlayerBrowseHook){window.__mochiPlayerBrowseHook=true;" +
-                "var isPlayerBrowsePath=function(u){try{var p=new URL(u,location.href).pathname||'';if(p.indexOf('/watch')===0||p.indexOf('/live/')===0)return false;return p.indexOf('/@')===0||p.indexOf('/channel/')===0||p.indexOf('/c/')===0||p.indexOf('/user/')===0||p.indexOf('/results')===0||p.indexOf('/feed/')===0||p.indexOf('/playlist')===0||p.indexOf('/shorts')===0;}catch(e){return false;}};" +
+                "var isPlayerBrowsePath=function(u){try{var pu=new URL(u,location.href);var p=pu.pathname||'';if(p.indexOf('/results')===0&&!pu.searchParams.get('search_query')&&!pu.searchParams.get('q'))return false;if(p.indexOf('/watch')===0||p.indexOf('/live/')===0)return false;return p.indexOf('/@')===0||p.indexOf('/channel/')===0||p.indexOf('/c/')===0||p.indexOf('/user/')===0||p.indexOf('/results')===0||p.indexOf('/feed/')===0||p.indexOf('/playlist')===0||p.indexOf('/shorts')===0;}catch(e){return false;}};" +
                 "var closeSheets=function(){try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));var bds=document.querySelectorAll('tp-yt-iron-overlay-backdrop,.bottom-sheet-backdrop,.dialog-backdrop,[class*=\"scrim\"],[class*=\"backdrop\"]');for(var bi=0;bi<bds.length;bi++){if(bds[bi].offsetHeight>0){try{bds[bi].click();}catch(e){}}}}catch(e){}};" +
                 "var routeBrowse=function(u,e){if(e){e.preventDefault();e.stopImmediatePropagation();}closeSheets();if(window.MochiBridge&&window.MochiBridge.openBrowseFromPlayer){window.MochiBridge.openBrowseFromPlayer(u);}};" +
                 "var getSingleChannelUrl=function(){" +
@@ -3955,7 +3995,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
-            pullRefresh.isRefreshing = false
+            finishBrowseRefresh()
             if (!url.isNullOrBlank()) {
                 if (isWatchLikeUrl(url)) interceptBrowseWatch(url) else syncBrowseChrome(url)
                 if (url.contains("youtube.com", ignoreCase = true)) schedulePlayerPrewarm()
@@ -4021,6 +4061,11 @@ class MainActivity : AppCompatActivity() {
             if (!url.isNullOrBlank()) {
                 if (url.contains("m.youtube.com", ignoreCase = true)) playerWarmed = true
                 if (isWatchLikeUrl(url)) {
+                    if (clearPrewarmHistory) {
+                        // Bỏ trang làm nóng khỏi lịch sử để goBack()/nút "Trước" không quay về đó
+                        clearPrewarmHistory = false
+                        view?.clearHistory()
+                    }
                     currentWatchUrl = url
                     if (pendingNavUrl.isNotEmpty() && videoIdFromUrl(url) == videoIdFromUrl(pendingNavUrl)) {
                         cancelNavFallback()
@@ -4349,6 +4394,7 @@ class MainActivity : AppCompatActivity() {
         dismissSettingsSheet()
         cancelNavFallback()
         hidePlayerLoadingMaskImmediate()
+        pullRefresh.removeCallbacks(refreshTimeoutTask)
         runCatching { unregisterReceiver(mediaControlReceiver) }
         stopBgService()
         rootFrame.removeAllViews()
