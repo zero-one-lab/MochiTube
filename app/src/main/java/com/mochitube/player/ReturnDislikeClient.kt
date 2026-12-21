@@ -38,7 +38,8 @@ object ReturnDislikeClient {
             }
         }
         executor.execute {
-            val votes = try {
+            // null = lỗi tạm thời (mạng/server): trả rỗng nhưng KHÔNG lưu cache để lần sau thử lại
+            val votes: VoteCounts? = try {
                 val vid = URLEncoder.encode(videoId, "UTF-8")
                 val endpoint = "https://returnyoutubedislikeapi.com/votes?videoId=$vid"
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -58,15 +59,17 @@ object ReturnDislikeClient {
                     )
                 } else {
                     conn.disconnect()
-                    VoteCounts("", "")
+                    if (code == HttpURLConnection.HTTP_NOT_FOUND) VoteCounts("", "") else null
                 }
             } catch (_: Exception) {
-                VoteCounts("", "")
+                null
             }
-            synchronized(cacheLock) {
-                cache[videoId] = votes
+            if (votes != null) {
+                synchronized(cacheLock) {
+                    cache[videoId] = votes
+                }
             }
-            onResult(votes)
+            onResult(votes ?: VoteCounts("", ""))
         }
     }
 }

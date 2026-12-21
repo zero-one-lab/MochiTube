@@ -116,7 +116,8 @@ class BackgroundPlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        // intent == null: hệ thống tự dựng lại service sau khi app bị kill, không còn WebView để phát
+        if (intent == null || intent.action == ACTION_STOP) {
             ensureForeground(buildNotification())
             releaseWakeLock()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -128,7 +129,7 @@ class BackgroundPlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        when (intent?.action) {
+        when (intent.action) {
             ACTION_PLAY_PAUSE -> {
                 isPlaying = !isPlaying
                 if (isPlaying) {
@@ -159,15 +160,15 @@ class BackgroundPlayService : Service() {
                 acquireWakeLock()
                 dispatchToPlayer(ACTION_PREV)
             }
-            ACTION_UPDATE, null -> {
-                val incomingTitle = intent?.getStringExtra(EXTRA_TITLE)
+            ACTION_UPDATE -> {
+                val incomingTitle = intent.getStringExtra(EXTRA_TITLE)
                 if (!incomingTitle.isNullOrBlank()) {
                     currentTitle = incomingTitle
                 }
-                if (intent?.hasExtra(EXTRA_IS_PLAYING) == true) {
+                if (intent.hasExtra(EXTRA_IS_PLAYING)) {
                     isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
                 }
-                val incomingVid = intent?.getStringExtra(EXTRA_VIDEO_ID)?.trim().orEmpty()
+                val incomingVid = intent.getStringExtra(EXTRA_VIDEO_ID)?.trim().orEmpty()
                 if (incomingVid.isNotEmpty() && incomingVid != lastThumbVideoId) {
                     loadVideoThumbnail(incomingVid)
                 }
@@ -177,7 +178,7 @@ class BackgroundPlayService : Service() {
 
         syncSessionState()
         ensureForeground(buildNotification())
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun acquireWakeLock() {
@@ -400,6 +401,7 @@ class BackgroundPlayService : Service() {
     }
 
     override fun onDestroy() {
+        thumbExecutor.shutdownNow()
         releaseWakeLock()
         mediaSession?.isActive = false
         mediaSession?.release()
