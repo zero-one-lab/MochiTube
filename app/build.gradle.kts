@@ -5,6 +5,13 @@ plugins {
 
 val buildRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
+// Khóa ký không nằm trong repo: CI giải mã từ GitHub Secrets rồi truyền qua biến môi trường.
+val releaseKeystorePassword: String? = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val releaseKeystore: File? = System.getenv("KEYSTORE_FILE")
+    ?.takeIf { it.isNotBlank() && releaseKeystorePassword != null }
+    ?.let { File(it) }
+    ?.takeIf { it.isFile }
+
 android {
     namespace = "com.mochitube.player"
     compileSdk = 34
@@ -18,22 +25,12 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
-            val ks = file("mochitube.jks")
-            if (ks.exists()) {
-                storeFile = ks
-                storePassword = "mochitube_pass"
-                keyAlias = "mochitube"
-                keyPassword = "mochitube_pass"
-            }
-        }
         create("release") {
-            val ks = file("mochitube.jks")
-            if (ks.exists()) {
-                storeFile = ks
-                storePassword = "mochitube_pass"
+            if (releaseKeystore != null) {
+                storeFile = releaseKeystore
+                storePassword = releaseKeystorePassword
                 keyAlias = "mochitube"
-                keyPassword = "mochitube_pass"
+                keyPassword = releaseKeystorePassword
             }
         }
     }
@@ -46,7 +43,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            // Thiếu khóa (build ở máy cá nhân) thì APK release sẽ không được ký
+            signingConfig = if (releaseKeystore != null) signingConfigs.getByName("release") else null
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
