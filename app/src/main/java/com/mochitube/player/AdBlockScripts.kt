@@ -324,6 +324,53 @@ object AdBlockScripts {
             html body ytm-slim-video-action-bar-renderer button * {
                 color: #14141C !important;
             }
+            html body ytm-browse button[aria-label*="Menu" i],
+            html body ytm-browse button[aria-label*="Tùy chọn" i],
+            html body ytm-browse button[aria-label*="Thao tác" i],
+            html body ytm-browse button[aria-label*="Action" i],
+            html body ytm-browse ytm-menu-renderer button,
+            html body ytm-browse .menu-button,
+            html body ytm-browse yt-lockup-metadata-view-model button-view-model button,
+            html body ytm-browse yt-lockup-metadata-view-model yt-button-view-model button,
+            html body ytm-browse ytm-video-with-context-renderer ytm-menu-renderer button,
+            html body ytm-browse ytm-compact-video-renderer ytm-menu-renderer button {
+                background-color: transparent !important;
+                background-image: none !important;
+                border: none !important;
+                box-shadow: none !important;
+            }
+            html body ytm-browse chip-shape button,
+            html body ytm-browse button.ytChipShapeButtonReset,
+            html body ytm-browse ytm-chip-cloud-chip-renderer .chip-container,
+            html body ytm-browse yt-chip-cloud-chip-renderer .chip-container {
+                background-color: $cardColor !important;
+                background-image: none !important;
+                color: #14141C !important;
+                border: 1px solid rgba(0,0,0,0.08) !important;
+            }
+            html body ytm-browse chip-shape button *,
+            html body ytm-browse button.ytChipShapeButtonReset *,
+            html body ytm-browse ytm-chip-cloud-chip-renderer .chip-container *,
+            html body ytm-browse yt-chip-cloud-chip-renderer .chip-container * {
+                color: #14141C !important;
+            }
+            html body ytm-browse chip-shape[aria-selected="true"] button,
+            html body ytm-browse button.ytChipShapeActive,
+            html body ytm-browse ytm-chip-cloud-chip-renderer[selected] .chip-container,
+            html body ytm-browse ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container,
+            html body ytm-browse yt-chip-cloud-chip-renderer[selected] .chip-container {
+                background-color: $accentHex !important;
+                border-color: transparent !important;
+                color: $onAccentHex !important;
+            }
+            html body ytm-browse chip-shape[aria-selected="true"] button *,
+            html body ytm-browse button.ytChipShapeActive *,
+            html body ytm-browse ytm-chip-cloud-chip-renderer[selected] .chip-container *,
+            html body ytm-browse ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
+            html body ytm-browse yt-chip-cloud-chip-renderer[selected] .chip-container * {
+                color: $onAccentHex !important;
+                fill: $onAccentHex !important;
+            }
             html body button.mochi-vote-btn,
             html body button.mochi-other-btn,
             html body ytm-slim-video-action-bar-renderer button.mochi-vote-btn,
@@ -384,6 +431,24 @@ object AdBlockScripts {
             html body yt-thumbnail-badge-view-model badge-shape {
                 background-color: rgba(0,0,0,0.78) !important;
                 color: #FFFFFF !important;
+            }
+            html body ytm-browse yt-thumbnail-view-model span,
+            html body ytm-browse yt-collection-thumbnail-view-model span,
+            html body ytm-browse ytm-thumbnail-overlay-time-status-renderer span,
+            html body ytm-browse thumbnail-overlay-badge-view-model span,
+            html body ytm-browse yt-thumbnail-overlay-badge-view-model span,
+            html body ytm-browse yt-thumbnail-badge-view-model span,
+            html body ytm-browse .yt-badge-shape__text,
+            html body ytm-search .yt-badge-shape__text,
+            html body ytm-watch .yt-badge-shape__text,
+            html body ytm-browse .badge-shape-wiz__text,
+            html body ytm-search .badge-shape-wiz__text,
+            html body ytm-watch .badge-shape-wiz__text {
+                color: #FFFFFF !important;
+            }
+            html body ytm-reel-player-overlay-renderer yt-subscribe-button-view-model button,
+            html body ytm-reel-player-overlay-renderer yt-subscribe-button-view-model button * {
+                color: #14141C !important;
             }
             html body #player-container-id .yt-spec-button-shape-next--filled,
             html body #player-container-id .yt-spec-button-shape-next--filled * {
