@@ -452,35 +452,36 @@ object AdBlockScripts {
                     }
                     .mochi-watch-action-row {
                         display: flex !important;
-                        flex-wrap: wrap !important;
+                        flex-wrap: nowrap !important;
                         align-items: center !important;
-                        row-gap: 10px !important;
-                        overflow: visible !important;
                     }
-                    .mochi-row-break {
-                        flex-basis: 100% !important;
-                        width: 100% !important;
-                        height: 0 !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        pointer-events: none !important;
+                    .mochi-watch-action-row > :not(.mochi-actions-bar):not(.mochi-actions-bar-wrap) {
+                        flex-shrink: 0 !important;
                     }
                     .mochi-actions-bar {
-                        flex: 1 0 100% !important;
-                        width: 100% !important;
-                        max-width: 100% !important;
+                        flex: 1 1 0 !important;
+                        min-width: 0 !important;
                         display: flex !important;
                         align-items: center !important;
                         justify-content: flex-start !important;
                         flex-wrap: nowrap !important;
                         gap: 0 !important;
                         overflow-x: auto !important;
-                        overflow-y: visible !important;
-                        padding: 2px 0 !important;
-                        margin: 0 !important;
+                        overflow-y: hidden !important;
+                        -webkit-overflow-scrolling: touch !important;
+                        padding: 0 2px !important;
+                        margin: 0 0 0 8px !important;
                         background: transparent !important;
                         border: none !important;
                         box-sizing: border-box !important;
+                    }
+                    .mochi-actions-bar-wrap {
+                        flex: 1 1 0 !important;
+                        min-width: 0 !important;
+                        overflow-x: auto !important;
+                        overflow-y: hidden !important;
+                        -webkit-overflow-scrolling: touch !important;
+                        margin-left: 8px !important;
                     }
                     .mochi-like-wrap,
                     .mochi-dislike-wrap {
@@ -524,9 +525,18 @@ object AdBlockScripts {
                         position: relative !important;
                         box-sizing: border-box !important;
                     }
+                    .mochi-vote-btn > *,
+                    .mochi-other-btn > * {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        line-height: 1 !important;
+                    }
                     .mochi-like-half {
                         border-radius: 17px 0 0 17px !important;
-                        padding: 0 11px 0 12px !important;
+                        padding: 0 9px 0 10px !important;
                     }
                     .mochi-like-half::after {
                         content: "" !important;
@@ -539,7 +549,7 @@ object AdBlockScripts {
                     }
                     .mochi-dislike-half {
                         border-radius: 0 17px 17px 0 !important;
-                        padding: 0 12px 0 10px !important;
+                        padding: 0 10px 0 9px !important;
                     }
                     .mochi-vote-btn svg,
                     .mochi-other-btn svg {
@@ -562,7 +572,7 @@ object AdBlockScripts {
                     .mochi-other-action {
                         display: inline-flex !important;
                         align-items: center !important;
-                        margin: 0 0 0 8px !important;
+                        margin: 0 0 0 6px !important;
                         padding: 0 !important;
                         flex-shrink: 0 !important;
                         width: auto !important;
@@ -572,8 +582,8 @@ object AdBlockScripts {
                         align-items: center !important;
                         justify-content: center !important;
                         height: 34px !important;
-                        min-width: 38px !important;
-                        padding: 0 10px !important;
+                        min-width: 36px !important;
+                        padding: 0 9px !important;
                         border-radius: 17px !important;
                         background-color: $subtleLayerHex !important;
                         border: none !important;
