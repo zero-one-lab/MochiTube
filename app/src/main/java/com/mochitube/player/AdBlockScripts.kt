@@ -868,6 +868,17 @@ object AdBlockScripts {
                         }
                     }
                 };
+                var bindPlayerAdObserver = function() {
+                    var mp = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                    if (!mp || mp.__mochiAdObs) return;
+                    mp.__mochiAdObs = true;
+                    try {
+                        var pObs = new MutationObserver(function() {
+                            if (window.__mochiCfg && window.__mochiCfg.adBlock) skipVideoAd();
+                        });
+                        pObs.observe(mp, { attributes: true, attributeFilter: ['class'] });
+                    } catch (e) {}
+                };
                 try {
                     var adMoTimer = 0;
                     var adMo = new MutationObserver(function() {
@@ -876,6 +887,7 @@ object AdBlockScripts {
                         adMoTimer = setTimeout(function() {
                             adMoTimer = 0;
                             if (window.__mochiCfg && window.__mochiCfg.adBlock) {
+                                bindPlayerAdObserver();
                                 skipVideoAd();
                                 if (!window.__mochiInBg && !window.__mochiInPip) hideFeedAds();
                             }
@@ -884,6 +896,7 @@ object AdBlockScripts {
                     });
                     if (document.body) adMo.observe(document.body, { childList: true, subtree: true });
                 } catch (e) {}
+                bindPlayerAdObserver();
 
                 var lightweightTick = function() {
                     if (window.__mochiViewHidden && !window.__mochiInBg && !window.__mochiInPip) return;
