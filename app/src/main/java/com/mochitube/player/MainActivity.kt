@@ -98,6 +98,39 @@ class MainActivity : AppCompatActivity() {
 
     private data class ZoomSnap(val scale: Float, val label: String, val dwell: Float)
 
+    private inner class SmartSwipeRefreshLayout(ctx: Context) : SwipeRefreshLayout(ctx) {
+        private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+        private var startX = 0f
+        private var startY = 0f
+        private var horizontalLocked = false
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = ev.x
+                    startY = ev.y
+                    horizontalLocked = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (horizontalLocked) return false
+                    val dx = abs(ev.x - startX)
+                    val dy = ev.y - startY
+                    if (dx > slop && dx > abs(dy) * 0.7f) {
+                        horizontalLocked = true
+                        return false
+                    }
+                    if (dy < dp(24) || dy <= dx * 2.2f) {
+                        return false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    horizontalLocked = false
+                }
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+    }
+
     private lateinit var rootFrame: FrameLayout
     private lateinit var shellColumn: LinearLayout
     private lateinit var browseContainer: FrameLayout
@@ -457,7 +490,7 @@ class MainActivity : AppCompatActivity() {
         cm.setAcceptThirdPartyCookies(playerWebView, true)
         syncYoutubeThemeCookie(isLightMode())
 
-        pullRefresh = SwipeRefreshLayout(this).apply {
+        pullRefresh = SmartSwipeRefreshLayout(this).apply {
             layoutParams = fullLp()
             setColorSchemeColors(accentCol())
             setProgressBackgroundColorSchemeColor(themeCardBg())
