@@ -74,6 +74,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -707,7 +708,7 @@ class MainActivity : AppCompatActivity() {
             if (!AppPrefs.isAudioSaverBgEnabled(this) || audioSaverApplied) return
             audioSaverApplied = true
             playerWebView.evaluateJavascript(
-                "(function(){window.__mochiAudioSaver=true;var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');if(!mp)return;try{if(typeof mp.setPlaybackQualityRange==='function')mp.setPlaybackQualityRange('tiny','small');if(typeof mp.setPlaybackQuality==='function')mp.setPlaybackQuality('tiny');}catch(e){}})();",
+                "(function(){window.__mochiAudioSaver=true;var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');if(!mp)return;try{if(typeof mp.setPlaybackQualityRange==='function')mp.setPlaybackQualityRange('tiny','small');if(typeof mp.setPlaybackQuality==='function')mp.setPlaybackQuality('tiny');}catch(e){}setTimeout(function(){if(!window.__mochiManualPause){var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play().catch(function(){});}},350);})();",
                 null
             )
         } else {
@@ -846,8 +847,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restoreUiForCurrentState() {
-        if (isInPip()) return
-        playerWebView.evaluateJavascript("window.__mochiInBg=false;window.__mochiInPip=false;", null)
+        if (isInPip() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val inBg = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        playerWebView.evaluateJavascript("window.__mochiInBg=$inBg;window.__mochiInPip=false;", null)
         if (fullScreenView != null) {
             shellColumn.visibility = View.GONE
             miniBar.visibility = View.GONE
@@ -1278,8 +1280,11 @@ class MainActivity : AppCompatActivity() {
     private fun playCurrentVideo() {
         if (!hasActiveVideo()) return
         isMediaPlaying = true
+        val inBg = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        playerWebView.resumeTimers()
+        playerWebView.onResume()
         playerWebView.evaluateJavascript(
-            "(function(){window.__mochiManualPause=false;var v=document.querySelector('video');if(v)v.play().catch(function(){});})();",
+            "(function(){window.__mochiInBg=$inBg;window.__mochiManualPause=false;var v=document.querySelector('video');if(v)v.play().catch(function(){});})();",
             null
         )
         updateMiniBarUi()
@@ -4071,10 +4076,29 @@ class MainActivity : AppCompatActivity() {
                 playerWebView.postDelayed({ if (!isFinishing && !isDestroyed && isInPip()) keepPlayingOnceIfNeeded() }, 400)
             }
         } else {
-            if (hasActiveVideo() && playerState == PlayerState.MINI) {
-                playerState = PlayerState.EXPANDED
+            val isReturningToApp = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (!isReturningToApp) {
+                if (hasActiveVideo()) {
+                    val wasPlaying = isMediaPlaying
+                    playerWebView.resumeTimers()
+                    playerWebView.onResume()
+                    playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiInPip=false;", null)
+                    if (!bgServiceRunning) startOrUpdateBgService()
+                    if (wasPlaying) {
+                        playerWebView.postDelayed({
+                            if (!isFinishing && !isDestroyed && !isInPip()) keepPlayingOnceIfNeeded()
+                        }, 180)
+                        playerWebView.postDelayed({
+                            if (!isFinishing && !isDestroyed && !isInPip()) keepPlayingOnceIfNeeded()
+                        }, 550)
+                    }
+                }
+            } else {
+                if (hasActiveVideo() && playerState == PlayerState.MINI) {
+                    playerState = PlayerState.EXPANDED
+                }
+                restoreUiForCurrentState()
             }
-            restoreUiForCurrentState()
         }
     }
 
@@ -4112,7 +4136,19 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         if (hasActiveVideo() && !isInPip() && !isFinishing) {
+            val wasPlaying = isMediaPlaying
+            playerWebView.resumeTimers()
+            playerWebView.onResume()
+            playerWebView.evaluateJavascript("window.__mochiInBg=true;window.__mochiInPip=false;", null)
+            if (!bgServiceRunning) startOrUpdateBgService()
             setBackgroundAudioSaver(true)
+            if (wasPlaying) {
+                playerWebView.postDelayed({
+                    if (!isFinishing && !isDestroyed && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        keepPlayingOnceIfNeeded()
+                    }
+                }, 260)
+            }
         }
     }
 

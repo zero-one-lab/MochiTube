@@ -368,19 +368,24 @@ object AdBlockScripts {
                         top: 0 !important;
                     }
                     ytm-feed-filter-chip-bar-renderer,
-                    .chip-bar-container,
-                    .chip-bar-wrapper,
-                    .feed-filter-chip-bar-renderer,
-                    ytm-chip-bar-view-model,
-                    chip-bar-view-model,
-                    ytm-browse ytm-chip-cloud-renderer,
-                    ytm-browse [class*="chip-bar"],
-                    ytm-search [class*="chip-bar"] {
-                        position: static !important;
+                    .feed-filter-chip-bar-renderer {
+                        position: relative !important;
                         top: auto !important;
-                        transform: none !important;
                         background-color: $bgColor !important;
                         border-bottom: 1px solid $dividerColor !important;
+                    }
+                    .chip-bar-container,
+                    .chip-bar-wrapper {
+                        position: relative !important;
+                        top: auto !important;
+                        background-color: transparent !important;
+                        border-bottom: none !important;
+                    }
+                    .chip-bar-spacer,
+                    ytm-feed-filter-chip-bar-renderer + ytm-rich-grid-renderer,
+                    ytm-feed-filter-chip-bar-renderer + ytm-section-list-renderer {
+                        margin-top: 0 !important;
+                        padding-top: 0 !important;
                     }
                     ytm-chip-cloud-chip-renderer .chip-container,
                     chip-shape button {
