@@ -213,9 +213,21 @@ object AdBlockScripts {
             html body ytm-watch-metadata span {
                 opacity: 1 !important;
             }
-            html body yt-touch-feedback-shape .yt-spec-touch-feedback-shape__fill,
-            html body .yt-spec-touch-feedback-shape__fill {
+            html body :is(#mochi-boost, yt-touch-feedback-shape) *,
+            html body :is(#mochi-boost, .yt-spec-touch-feedback-shape__fill, .yt-spec-touch-feedback-shape__stroke, .ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke) {
                 opacity: 0 !important;
+            }
+            html body :is(#mochi-boost, chip-shape) button > div {
+                background-color: transparent !important;
+                background-image: none !important;
+            }
+            html body :is(#mochi-boost, chip-shape) button[aria-selected="true"] {
+                background-color: $accentHex !important;
+                border-color: transparent !important;
+            }
+            html body :is(#mochi-boost, chip-shape) button[aria-selected="true"],
+            html body :is(#mochi-boost, chip-shape) button[aria-selected="true"] * {
+                color: $onAccentHex !important;
             }
             html body ytm-browse c3-icon, html body ytm-browse yt-icon, html body ytm-browse svg,
             html body ytm-search c3-icon, html body ytm-search yt-icon, html body ytm-search svg,
