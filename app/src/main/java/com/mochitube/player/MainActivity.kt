@@ -53,6 +53,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -102,6 +103,9 @@ class MainActivity : AppCompatActivity() {
         /** Trang nhẹ dùng để làm nóng player; không bao giờ được mở ở WebView duyệt video. */
         private const val PREWARM_URL = "https://m.youtube.com/results"
         private const val REFRESH_TIMEOUT_MS = 10_000L
+        private const val REVEAL_PROBE_MS = 150L
+        private const val REVEAL_NO_VIDEO_MS = 2_500L
+        private const val REVEAL_TIMEOUT_MS = 10_000L
         private val LIVE_VIDEO_ID = Regex("[A-Za-z0-9_-]{6,20}")
     }
 
@@ -211,7 +215,8 @@ class MainActivity : AppCompatActivity() {
 
     private var waitingPlayerReveal = false
     private var pendingVideoId = ""
-    private val revealFallbackTask = Runnable { revealPlayerNow() }
+    private val revealProbeTask = Runnable { probePlayerPage() }
+    private var maskShownAt = 0L
     private val refreshTimeoutTask = Runnable { pullRefresh.isRefreshing = false }
 
     @Volatile
@@ -1112,18 +1117,75 @@ class MainActivity : AppCompatActivity() {
     private fun showPlayerLoadingMask(videoId: String) {
         pendingVideoId = videoId
         waitingPlayerReveal = true
-        playerLoadingOverlay.removeCallbacks(revealFallbackTask)
+        playerLoadingOverlay.removeCallbacks(revealProbeTask)
         playerLoadingOverlay.animate().cancel()
         playerLoadingOverlay.alpha = 1f
         playerLoadingOverlay.visibility = View.VISIBLE
+        setLoadingMaskTop(0)
         playerLoadingOverlay.bringToFront()
-        playerLoadingOverlay.postDelayed(revealFallbackTask, 1100)
+        maskShownAt = SystemClock.uptimeMillis()
+        playerLoadingOverlay.postDelayed(revealProbeTask, REVEAL_PROBE_MS)
+    }
+
+    private fun setLoadingMaskTop(px: Int) {
+        val lp = playerLoadingOverlay.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.topMargin == px) return
+        lp.topMargin = px
+        playerLoadingOverlay.layoutParams = lp
+    }
+
+    /** Trả về "video|tiêu đề|đáy player (css px)" và ẩn thanh đầu trang của YouTube nếu nó đang che player. */
+    private fun playerProbeJs(videoId: String): String =
+        "(function(){try{" +
+            "var vid='$videoId';if(vid&&location.href.indexOf(vid)===-1)return '0|0|0';" +
+            "var pc=document.getElementById('player-container-id')||document.querySelector('.player-container');" +
+            "var v=document.querySelector('video');" +
+            "if(pc){var st=document.elementsFromPoint(window.innerWidth/2,6);" +
+            "for(var i=0;i<st.length;i++){var e=st[i];if(pc.contains(e)||e.contains(pc))break;" +
+            "var r=e.getBoundingClientRect();if(r.top<=1&&r.height<=64&&r.width>=window.innerWidth*0.9)e.style.setProperty('display','none','important');}}" +
+            "var m=document.querySelector('ytm-slim-video-metadata-section-renderer,ytm-watch-metadata,ytm-slim-video-information-renderer');" +
+            "var mOk=!!m&&m.offsetHeight>=40&&(m.textContent||'').trim().length>3;" +
+            "var prev=window.__mochiPrevSrc||'';var src=v?(v.currentSrc||v.src||''):'';" +
+            "var vOk=!!v&&v.readyState>=2&&(!prev||src!==prev||!!window.__mochiNavFinished);" +
+            "return (vOk?1:0)+'|'+(mOk?1:0)+'|'+(pc?Math.round(pc.getBoundingClientRect().bottom):0);" +
+            "}catch(e){return '0|0|0';}})();"
+
+    /**
+     * Chỉ mở trang xem khi nội dung đã sẵn sàng. Mạng chậm mà video chạy trước tiêu đề thì để lộ phần video,
+     * phần dưới vẫn giữ màn hình chờ thay vì hiện khoảng trắng.
+     */
+    private fun probePlayerPage() {
+        playerLoadingOverlay.removeCallbacks(revealProbeTask)
+        if (!waitingPlayerReveal || isFinishing || isDestroyed) return
+        val startedAt = maskShownAt
+        val elapsed = SystemClock.uptimeMillis() - startedAt
+        if (elapsed >= REVEAL_TIMEOUT_MS) {
+            revealPlayerNow()
+            return
+        }
+        playerLoadingOverlay.postDelayed(revealProbeTask, REVEAL_PROBE_MS)
+        val safeId = pendingVideoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+        playerWebView.evaluateJavascript(playerProbeJs(safeId)) { raw ->
+            if (isFinishing || isDestroyed || !waitingPlayerReveal || startedAt != maskShownAt) return@evaluateJavascript
+            val parts = raw?.trim('"')?.split('|').orEmpty()
+            if (parts.size != 3) return@evaluateJavascript
+            val videoReady = parts[0] == "1"
+            val detailsReady = parts[1] == "1"
+            val bottomPx = dp(parts[2].toIntOrNull() ?: 0)
+            when {
+                videoReady && detailsReady -> revealPlayerNow()
+                // Video bị chặn hoặc tải quá lâu: vẫn cho xem trang để người dùng thấy thông báo của YouTube
+                detailsReady && elapsed >= REVEAL_NO_VIDEO_MS -> revealPlayerNow()
+                videoReady && playerState == PlayerState.EXPANDED && fullScreenView == null && !isInPip() &&
+                    bottomPx in dp(80)..(rootFrame.height * 6 / 10) -> setLoadingMaskTop(sysTopPx + bottomPx)
+            }
+        }
     }
 
     private fun revealPlayerNow() {
         if (!waitingPlayerReveal && playerLoadingOverlay.visibility != View.VISIBLE) return
         waitingPlayerReveal = false
-        playerLoadingOverlay.removeCallbacks(revealFallbackTask)
+        playerLoadingOverlay.removeCallbacks(revealProbeTask)
         if (playerLoadingOverlay.visibility == View.VISIBLE) {
             playerLoadingOverlay.animate()
                 .alpha(0f)
@@ -1138,7 +1200,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun hidePlayerLoadingMaskImmediate() {
         waitingPlayerReveal = false
-        playerLoadingOverlay.removeCallbacks(revealFallbackTask)
+        playerLoadingOverlay.removeCallbacks(revealProbeTask)
         playerLoadingOverlay.animate().cancel()
         playerLoadingOverlay.visibility = View.GONE
         playerLoadingOverlay.alpha = 1f
@@ -3451,7 +3513,7 @@ class MainActivity : AppCompatActivity() {
                 if (!waitingPlayerReveal) return@runOnUiThread
                 val readyId = videoIdFromUrl(url)
                 if (pendingVideoId.isEmpty() || readyId == null || readyId == pendingVideoId) {
-                    revealPlayerNow()
+                    probePlayerPage()
                 }
             }
         }
@@ -4238,6 +4300,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             applyPlayerScripts(view, force = false)
+        }
+
+        override fun onReceivedError(view: WebView?, req: WebResourceRequest?, error: WebResourceError?) {
+            super.onReceivedError(view, req, error)
+            val failedVideo = req?.url?.toString()?.let { videoIdFromUrl(it) }
+            if (req?.isForMainFrame == true && failedVideo != null && failedVideo == pendingVideoId) revealPlayerNow()
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
