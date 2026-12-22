@@ -192,7 +192,7 @@ object AppPrefs {
 
     fun isAudioSaverBgEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_AUDIO_SAVER_BG, true)
+            .getBoolean(KEY_AUDIO_SAVER_BG, false)
 
     fun setAudioSaverBgEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
