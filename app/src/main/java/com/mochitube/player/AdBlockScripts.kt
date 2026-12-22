@@ -716,7 +716,8 @@ object AdBlockScripts {
                 if (css.parentNode !== cssHost) cssHost.appendChild(css);
                 var cssText = `
                     ytm-mobile-topbar-renderer,
-                    header.mobile-topbar-header,
+                    #header-bar,
+                    .mobile-topbar-header,
                     .mobile-topbar-header-content,
                     ytm-pivot-bar-renderer,
                     ytm-open-app-button,
