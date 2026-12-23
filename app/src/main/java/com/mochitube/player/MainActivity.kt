@@ -3042,7 +3042,7 @@ class MainActivity : AppCompatActivity() {
 
         addToggleRow(
             "Tiết kiệm 4G & Pin khi phát nền",
-            "Tự hạ hình xuống 144p khi tắt màn hình, giữ nguyên tiếng",
+            "Hạ hình xuống 144p khi tắt màn hình. Khi mở lại, video có thể phải tải lại",
             AppPrefs.isAudioSaverBgEnabled(this),
             divider = true
         ) { on ->
@@ -3457,7 +3457,7 @@ class MainActivity : AppCompatActivity() {
         if (isInPip() || playerState != PlayerState.EXPANDED) return
         val js = "(function(){window.__mochiInPip=false;window.__mochiInMini=false;window.__mochiInBg=false;" +
             "var v=document.querySelector('video');var mp=document.getElementById('movie_player')||document.querySelector('.html5-video-player');if(!v)return;" +
-            "if(!v.paused&&!v.ended){window.__mochiManualPause=false;v.dispatchEvent(new Event('play'));v.dispatchEvent(new Event('playing'));" +
+            "if(!v.paused&&!v.ended){window.__mochiManualPause=false;if(mp&&mp.classList.contains('paused-mode')){v.dispatchEvent(new Event('play'));v.dispatchEvent(new Event('playing'));}" +
             "if(mp){mp.classList.remove('paused-mode');mp.classList.add('playing-mode');try{if(typeof mp.getPlayerState==='function'&&mp.getPlayerState()!==1&&typeof mp.playVideo==='function')mp.playVideo();}catch(e){}}" +
             "if(window.MochiBridge)window.MochiBridge.onMediaStateChanged(document.title||'MochiTube',true);}" +
             "else if(v.paused&&!v.ended){v.dispatchEvent(new Event('pause'));if(mp){mp.classList.remove('playing-mode');mp.classList.add('paused-mode');}" +
@@ -3628,10 +3628,10 @@ class MainActivity : AppCompatActivity() {
         val js = "(function(){" +
             "var us=document.getElementById('mochi-unmute-css');" +
             "if(!us){us=document.createElement('style');us.id='mochi-unmute-css';(document.head||document.documentElement).appendChild(us);}" +
-            "us.textContent='.ytp-unmute,.ytp-unmute-inner,.ytp-unmute-text,.ytp-unmute-icon,ytm-unmute-button,.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;width:0!important;height:0!important;}';" +
+            "if(!us.textContent)us.textContent='.ytp-unmute,.ytp-unmute-inner,.ytp-unmute-text,.ytp-unmute-icon,ytm-unmute-button,.ytm-unmute-button,#player-container-id button[aria-label*=\"bật tiếng\" i],#player-container-id button[aria-label*=\"Unmute\" i]{opacity:0!important;visibility:hidden!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;width:0!important;height:0!important;}';" +
             "var wf=document.getElementById('mochi-watch-fix-css');" +
             "if(!wf){wf=document.createElement('style');wf.id='mochi-watch-fix-css';(document.head||document.documentElement).appendChild(wf);}" +
-            "wf.textContent='ytm-related-chip-cloud-renderer,.related-chips-slot-wrapper,ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,chip-bar-view-model,ytm-chip-bar-view-model,.feed-filter-chip-bar-renderer,.chip-bar-wrapper,.chip-bar-container,[class*=\"related-chips\"],[class*=\"chip-bar\"],[class*=\"chip-cloud\"]{position:static!important;top:auto!important;}';" +
+            "if(!wf.textContent)wf.textContent='ytm-related-chip-cloud-renderer,.related-chips-slot-wrapper,ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,chip-bar-view-model,ytm-chip-bar-view-model,.feed-filter-chip-bar-renderer,.chip-bar-wrapper,.chip-bar-container{position:static!important;top:auto!important;}';" +
             "try{var lv=localStorage.getItem('yt-player-volume');if(lv&&lv.indexOf('\"muted\":true')!==-1)localStorage.setItem('yt-player-volume',lv.replace(/\"muted\":true/g,'\"muted\":false'));}catch(e){}" +
             "try{var sv=sessionStorage.getItem('yt-player-volume');if(sv&&sv.indexOf('\"muted\":true')!==-1)sessionStorage.setItem('yt-player-volume',sv.replace(/\"muted\":true/g,'\"muted\":false'));}catch(e){}" +
             "window.__mochiUnmuteUntil=Date.now()+5000;" +
@@ -3746,6 +3746,8 @@ class MainActivity : AppCompatActivity() {
                 "var inMeta=t.closest('ytm-slim-owner-renderer,ytm-slim-video-metadata-section-renderer,ytm-watch-metadata');" +
                 "if(inMeta&&!t.closest('ytm-slim-video-action-bar-renderer,.mochi-actions-bar,.mochi-actions-bar-wrap,ytm-comment-renderer,ytm-comment-view-model,ytm-engagement-panel-section-list-renderer')){" +
                 "var onAvatar=t.closest('yt-avatar-shape,ytm-profile-icon,.slim-owner-icon-and-title,.slim-owner-profile-icon,.slim-owner-bylines,ytm-slim-owner-renderer img,ytm-slim-video-metadata-section-renderer img,[class*=\"owner-avatar\"],[class*=\"channel-avatar\"]');" +
+                "var ownerBtn=t.closest('button,[role=\"button\"]');" +
+                "if(!onAvatar&&ownerBtn&&inMeta.contains(ownerBtn)&&ownerBtn.querySelector('img,yt-avatar-shape'))onAvatar=ownerBtn;" +
                 "if(onAvatar){" +
                 "var isMulti=!!t.closest('yt-avatar-stack-view-model,[class*=\"avatar-stack\"]')||(inMeta.querySelectorAll('yt-avatar-stack-view-model,ytm-slim-owner-renderer img').length>1)||/@[A-Za-z0-9._-]+\\s+(và|and|및|&)\\s+@/i.test(inMeta.textContent||'');" +
                 "if(!isMulti){var chUrl=getSingleChannelUrl();if(chUrl){routeBrowse(chUrl,e);return;}}" +
@@ -3918,7 +3920,7 @@ class MainActivity : AppCompatActivity() {
             "var v=document.querySelector('video');" +
             "var curSrc=v?(v.currentSrc||v.src||''):'';" +
             "var srcChanged=!window.__mochiPrevSrc||(curSrc&&curSrc!==window.__mochiPrevSrc)||window.__mochiNavFinished;" +
-            "if(v&&v.readyState>=1&&srcChanged){reportAspect(v);forceUnmute();window.__mochiReadySentFor=location.href;window.__mochiPrevSrc='';window.__mochiPendingVid='';if(window.MochiBridge)window.MochiBridge.onPlayerReady(location.href);}};" +
+            "if(v&&v.readyState>=1&&srcChanged){var rs=window.__mochiResume;if(rs&&location.href.indexOf(rs.vid)!==-1&&Date.now()-rs.at<60000&&rs.t>5&&v.currentTime<rs.t-3){try{v.currentTime=rs.t;}catch(e){}}window.__mochiResume=null;reportAspect(v);forceUnmute();window.__mochiReadySentFor=location.href;window.__mochiPrevSrc='';window.__mochiPendingVid='';if(window.MochiBridge)window.MochiBridge.onPlayerReady(location.href);}};" +
             "window.__mochiForceUnmute=forceUnmute;" +
             "window.__mochiNotifyReady=notifyReady;" +
             "window.__mochiReportAspect=reportAspect;" +

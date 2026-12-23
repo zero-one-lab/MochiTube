@@ -51,595 +51,15 @@ object AdBlockScripts {
         hideEndScreen: Boolean = true
     ): String {
         val isLight = appearanceMode == AppearanceMode.LIGHT
-        val bgColor = theme.surfaceHex(appearanceMode)
         val cardColor = theme.cardHex(appearanceMode)
         val accentHex = theme.accentHex(isLight)
         val onAccentHex = if (isLight) "#FFFFFF" else if (theme.onAccentDark) "#111114" else "#FFFFFF"
         val borderColor = if (isLight) "rgba(0,0,0,0.08)" else "rgba(255,255,255,0.08)"
         val colorScheme = if (isLight) "light" else "dark"
-        val chipTextColor = if (isLight) "#14141C" else "#F4F4F6"
         val primaryTextHex = if (isLight) "#14141C" else "#F4F4F8"
         val secondaryTextHex = if (isLight) "#5E5E70" else "#A4A4B4"
         val subtleLayerHex = if (isLight) "rgba(0,0,0,0.06)" else "rgba(255,255,255,0.09)"
         val outlineHex = if (isLight) "rgba(0,0,0,0.12)" else "rgba(255,255,255,0.14)"
-        val lightForceRules = if (isLight) {
-            """
-            html body ytm-slim-video-metadata-section-renderer,
-            html body ytm-slim-video-action-bar-renderer,
-            html body ytm-playlist-panel-renderer,
-            html body .playlist-entrypoint-background,
-            html body ytm-bottom-sheet-renderer,
-            html body bottom-sheet-layout,
-            html body .bottom-sheet-container,
-            html body yt-sheet-view-model,
-            html body yt-contextual-sheet-layout,
-            html body yt-list-view-model,
-            html body tp-yt-paper-dialog,
-            html body yt-dialog-view-model,
-            html body yt-confirm-dialog-renderer,
-            html body ytm-confirm-dialog-renderer,
-            html body .dialog {
-                background-color: $cardColor !important;
-                background-image: none !important;
-                color: #14141C !important;
-            }
-            html body yt-sheet-view-model *,
-            html body yt-contextual-sheet-layout *,
-            html body yt-list-view-model *,
-            html body yt-list-item-view-model,
-            html body yt-list-item-view-model *,
-            html body ytm-bottom-sheet-renderer *,
-            html body bottom-sheet-layout * {
-                color: #14141C !important;
-            }
-            html body yt-list-item-view-model .yt-core-attributed-string--link-inherit-color,
-            html body yt-list-item-view-model .secondary-text,
-            html body yt-list-item-view-model [class*="subtitle"] {
-                color: #5E5E70 !important;
-            }
-            html body .dialog-container {
-                background-color: transparent !important;
-                background-image: none !important;
-            }
-            html body yt-dialog-view-model *,
-            html body yt-confirm-dialog-renderer *,
-            html body ytm-confirm-dialog-renderer *,
-            html body .dialog * {
-                color: #14141C !important;
-            }
-            html body yt-dialog-view-model button,
-            html body yt-confirm-dialog-renderer button,
-            html body .dialog button {
-                background-color: rgba(0,0,0,0.06) !important;
-                color: #14141C !important;
-            }
-            html body ytm-engagement-panel,
-            html body ytm-engagement-panel-section-list-renderer,
-            html body .engagement-panel-container,
-            html body .engagement-panel-content,
-            html body .engagement-panel-section-list-header,
-            html body ytm-engagement-panel-title-header-renderer,
-            html body ytm-video-description-header-renderer,
-            html body ytm-structured-description-content-renderer,
-            html body ytm-expandable-video-description-body-renderer,
-            html body ytm-expandable-video-description-body-renderer > *,
-            html body ytm-video-description-music-section-renderer,
-            html body ytm-video-description-infocards-section-renderer,
-            html body .structured-description-body,
-            html body ytm-video-description-music-section-renderer ytm-horizontal-card-list-renderer,
-            html body ytm-video-attribute-view-model,
-            html body yt-video-attribute-view-model,
-            html body .ytm-expandable-video-description-body-main,
-            html body .video-description-box {
-                background-color: $bgColor !important;
-                background-image: none !important;
-                color: #14141C !important;
-            }
-            html body ytm-engagement-panel-section-list-renderer > *,
-            html body ytm-engagement-panel-section-list-renderer [class*="header"],
-            html body ytm-engagement-panel-section-list-renderer [class*="content"],
-            html body ytm-engagement-panel-section-list-renderer [class*="body"],
-            html body ytm-engagement-panel-section-list-renderer [class*="panel"],
-            html body ytm-engagement-panel-section-list-renderer [class*="container"],
-            html body ytm-playlist-panel-renderer > *,
-            html body ytm-playlist-panel-renderer [class*="header"],
-            html body ytm-playlist-panel-renderer [class*="bar"] {
-                background-color: $bgColor !important;
-                background-image: none !important;
-            }
-            html body .slim-video-information-show-more,
-            html body ytm-slim-video-information-renderer .secondary-text,
-            html body ytm-slim-video-metadata-section-renderer a {
-                color: #3A3A4A !important;
-                opacity: 1 !important;
-            }
-            html body ytm-browse, html body ytm-search,
-            html body ytm-single-column-watch-next-results-renderer,
-            html body ytm-engagement-panel, html body ytm-engagement-panel *,
-            html body ytm-engagement-panel-section-list-renderer,
-            html body ytm-engagement-panel-section-list-renderer *,
-            html body ytm-engagement-panel-title-header-renderer,
-            html body ytm-watch-metadata, html body ytm-watch-metadata *,
-            html body ytm-slim-video-metadata-section-renderer, html body ytm-slim-video-metadata-section-renderer *,
-            html body ytm-slim-video-information-renderer, html body ytm-slim-video-information-renderer *,
-            html body ytm-slim-video-action-bar-renderer, html body ytm-slim-video-action-bar-renderer *,
-            html body ytm-slim-owner-renderer, html body ytm-slim-owner-renderer *,
-            html body ytm-playlist-panel-renderer, html body ytm-playlist-panel-renderer *,
-            html body ytm-comment-renderer, html body ytm-comment-renderer *,
-            html body ytm-comment-view-model, html body ytm-comment-view-model *,
-            html body comment-view-model, html body comment-view-model *,
-            html body ytm-comment-thread-renderer, html body ytm-comment-thread-renderer *,
-            html body ytm-shelf-header-renderer, html body ytm-shelf-header-renderer *,
-            html body yt-shelf-header-layout, html body yt-shelf-header-layout *,
-            html body yt-section-header-view-model, html body yt-section-header-view-model *,
-            html body yt-page-header-view-model, html body yt-page-header-view-model *,
-            html body ytm-browse button, html body ytm-browse button *,
-            html body ytm-browse a, html body ytm-browse a *,
-            html body ytm-browse span, html body ytm-browse p,
-            html body ytm-browse h1, html body ytm-browse h2, html body ytm-browse h3, html body ytm-browse h4,
-            html body ytm-browse h3 *, html body ytm-browse h4 *,
-            html body ytm-browse yt-lockup-metadata-view-model, html body ytm-browse yt-lockup-metadata-view-model *,
-            html body ytm-search h3, html body ytm-search h3 *, html body ytm-search a, html body ytm-search a *,
-            html body ytm-search yt-lockup-metadata-view-model *,
-            html body ytm-single-column-watch-next-results-renderer h1,
-            html body ytm-single-column-watch-next-results-renderer h2,
-            html body ytm-single-column-watch-next-results-renderer h3,
-            html body ytm-single-column-watch-next-results-renderer h3 *,
-            html body ytm-single-column-watch-next-results-renderer a,
-            html body ytm-single-column-watch-next-results-renderer a *,
-            html body ytm-single-column-watch-next-results-renderer yt-lockup-metadata-view-model *,
-            html body .media-item-headline, html body .media-item-headline *,
-            html body .compact-media-item-headline, html body .compact-media-item-headline *,
-            html body .slim-video-information-title, html body .slim-video-information-title *,
-            html body yt-formatted-string, html body .yt-core-attributed-string {
-                color: #14141C !important;
-            }
-            html body ytm-browse yt-content-metadata-view-model,
-            html body ytm-browse yt-content-metadata-view-model *,
-            html body ytm-search yt-content-metadata-view-model *,
-            html body ytm-single-column-watch-next-results-renderer yt-content-metadata-view-model *,
-            html body .media-item-metadata, html body .media-item-metadata *,
-            html body .compact-media-item-metadata-content, html body .compact-media-item-metadata-content *,
-            html body .ytm-badge-and-byline-item-byline,
-            html body ytm-badge-and-byline-renderer, html body ytm-badge-and-byline-renderer *,
-            html body .subhead, html body .secondary-text,
-            html body .factoid-label {
-                color: #3F3F50 !important;
-                opacity: 1 !important;
-            }
-            html body ytm-slim-video-metadata-section-renderer yt-formatted-string,
-            html body ytm-slim-video-metadata-section-renderer .yt-core-attributed-string,
-            html body ytm-slim-video-information-renderer span,
-            html body ytm-watch-metadata span {
-                opacity: 1 !important;
-            }
-            html body :is(#mochi-boost, yt-touch-feedback-shape) *,
-            html body :is(#mochi-boost, .yt-spec-touch-feedback-shape__fill, .yt-spec-touch-feedback-shape__stroke, .ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke) {
-                opacity: 0 !important;
-            }
-            html body :is(#mochi-boost, chip-shape) button > div {
-                background-color: transparent !important;
-                background-image: none !important;
-            }
-            html body :is(#mochi-boost, chip-shape) button[aria-selected="true"] {
-                background-color: $accentHex !important;
-                border-color: transparent !important;
-            }
-            html body :is(#mochi-boost, chip-shape) button[aria-selected="true"],
-            html body :is(#mochi-boost, chip-shape) button[aria-selected="true"] * {
-                color: $onAccentHex !important;
-            }
-            html body ytm-browse c3-icon, html body ytm-browse yt-icon, html body ytm-browse svg,
-            html body ytm-search c3-icon, html body ytm-search yt-icon, html body ytm-search svg,
-            html body ytm-single-column-watch-next-results-renderer c3-icon,
-            html body ytm-single-column-watch-next-results-renderer yt-icon,
-            html body ytm-single-column-watch-next-results-renderer svg,
-            html body ytm-slim-video-action-bar-renderer svg,
-            html body like-button-view-model svg,
-            html body dislike-button-view-model svg,
-            html body toggle-button-view-model svg,
-            html body ytm-engagement-panel svg,
-            html body ytm-engagement-panel-section-list-renderer c3-icon,
-            html body ytm-engagement-panel-section-list-renderer yt-icon,
-            html body ytm-engagement-panel-section-list-renderer svg,
-            html body ytm-menu-renderer svg, html body .menu-button svg {
-                color: #14141C !important;
-            }
-            html body ytm-slim-video-action-bar-renderer path:not([fill="none"]),
-            html body like-button-view-model path:not([fill="none"]),
-            html body dislike-button-view-model path:not([fill="none"]),
-            html body toggle-button-view-model path:not([fill="none"]),
-            html body ytm-engagement-panel path:not([fill="none"]),
-            html body ytm-menu-renderer path:not([fill="none"]) {
-                fill: #14141C !important;
-            }
-            html body like-button-view-model path[stroke],
-            html body like-button-view-model g[stroke],
-            html body dislike-button-view-model path[stroke],
-            html body ytm-slim-video-action-bar-renderer path[stroke],
-            html body toggle-button-view-model path[stroke] {
-                stroke: #14141C !important;
-            }
-            html body ytm-creator-heart-renderer,
-            html body creator-heart-view-model,
-            html body [class*="creator-heart"],
-            html body button[aria-label*="trái tim" i],
-            html body button[aria-label*="thả tim" i],
-            html body button[aria-label*="Hearted by" i],
-            html body ytm-comment-view-model button[disabled],
-            html body comment-view-model button[disabled],
-            html body ytm-comment-renderer button[disabled],
-            html body ytm-creator-heart-renderer *,
-            html body creator-heart-view-model *,
-            html body [class*="creator-heart"] * {
-                opacity: 1 !important;
-                filter: none !important;
-                background-color: transparent !important;
-            }
-            html body ytm-creator-heart-renderer img,
-            html body creator-heart-view-model img,
-            html body [class*="creator-heart"] img {
-                opacity: 1 !important;
-                filter: none !important;
-            }
-            html body ytm-creator-heart-renderer svg path,
-            html body creator-heart-view-model svg path,
-            html body [class*="creator-heart"] svg path,
-            html body :is(#mochi-boost, .mochi-heart) svg path,
-            html body .creator-heart-icon path {
-                fill: #FF0033 !important;
-                stroke: #FFFFFF !important;
-                stroke-width: 1.2px !important;
-            }
-            html body ytm-engagement-panel .yt-spec-button-shape-next,
-            html body ytm-engagement-panel-section-list-renderer .yt-spec-button-shape-next,
-            html body .engagement-panel-container .yt-spec-button-shape-next {
-                background-color: $cardColor !important;
-                background-image: none !important;
-                border: 1px solid rgba(0,0,0,0.10) !important;
-                color: #14141C !important;
-            }
-            html body :is(#mochi-boost, ytm-comment-thread-renderer, ytm-comment-renderer, ytm-comment-view-model, comment-view-model, ytm-comment-replies-renderer) button,
-            html body :is(#mochi-boost, ytm-comment-thread-renderer, ytm-comment-renderer, ytm-comment-view-model, comment-view-model, ytm-comment-replies-renderer) .yt-spec-button-shape-next {
-                background-color: transparent !important;
-                background-image: none !important;
-                border-color: transparent !important;
-                box-shadow: none !important;
-            }
-            html body ytm-engagement-panel button *,
-            html body ytm-engagement-panel-section-list-renderer button *,
-            html body .engagement-panel-container button *,
-            html body ytm-engagement-panel a.yt-spec-button-shape-next *,
-            html body ytm-engagement-panel .yt-spec-button-shape-next *,
-            html body ytm-engagement-panel .yt-spec-button-shape-next--filled *,
-            html body ytm-engagement-panel-section-list-renderer .yt-spec-button-shape-next * {
-                color: #14141C !important;
-            }
-            html body ytm-engagement-panel button.icon-button,
-            html body ytm-engagement-panel-section-list-renderer button.icon-button,
-            html body ytm-engagement-panel .yt-spec-button-shape-next--icon-button,
-            html body ytm-engagement-panel .yt-spec-button-shape-next--icon-only-default,
-            html body ytm-engagement-panel ytm-menu-renderer button,
-            html body ytm-engagement-panel-section-list-renderer ytm-menu-renderer button,
-            html body ytm-engagement-panel ytm-comment-view-model button,
-            html body ytm-engagement-panel comment-view-model button,
-            html body ytm-engagement-panel ytm-comment-renderer button,
-            html body ytm-engagement-panel-title-header-renderer button {
-                background-color: transparent !important;
-                border: none !important;
-            }
-            html body ytm-menu-renderer,
-            html body .media-item-menu,
-            html body .compact-media-item-menu,
-            html body ytm-menu-renderer button,
-            html body ytm-menu-renderer .icon-button,
-            html body ytm-video-card-renderer ytm-menu-renderer,
-            html body ytm-video-card-renderer .menu-button,
-            html body yt-lockup-metadata-view-model .menu-button,
-            html body [class*="menu-button"],
-            html body [class*="menu-button"] button,
-            html body .yt-spec-button-shape-next--icon-button,
-            html body .yt-spec-button-shape-next--icon-only-default,
-            html body .details ytm-menu-renderer,
-            html body .details .menu-button {
-                background-color: transparent !important;
-                background-image: none !important;
-                border: none !important;
-                box-shadow: none !important;
-            }
-            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal,
-            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline,
-            html body ytm-browse yt-subscribe-button-view-model button,
-            html body ytm-browse ytm-subscribe-button-renderer button,
-            html body ytm-watch yt-subscribe-button-view-model button,
-            html body ytm-watch ytm-subscribe-button-renderer button,
-            html body ytm-slim-video-action-bar-renderer button,
-            html body ytm-slim-video-action-bar-renderer .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--filled {
-                background-color: rgba(0,0,0,0.06) !important;
-                background-image: none !important;
-                border: 1px solid rgba(0,0,0,0.08) !important;
-                color: #14141C !important;
-            }
-            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal *,
-            html body .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--outline *,
-            html body ytm-browse yt-subscribe-button-view-model button *,
-            html body ytm-browse ytm-subscribe-button-renderer button *,
-            html body ytm-watch yt-subscribe-button-view-model button *,
-            html body ytm-watch ytm-subscribe-button-renderer button *,
-            html body ytm-slim-video-action-bar-renderer button * {
-                color: #14141C !important;
-            }
-            html body ytm-browse button[aria-label*="Menu" i],
-            html body ytm-browse button[aria-label*="Tùy chọn" i],
-            html body ytm-browse button[aria-label*="Thao tác" i],
-            html body ytm-browse button[aria-label*="Tác vụ" i],
-            html body ytm-browse button[aria-label*="Action" i],
-            html body ytm-browse ytm-menu-renderer button,
-            html body ytm-browse .menu-button,
-            html body ytm-browse [class*="menu-button"] button,
-            html body ytm-browse .yt-spec-button-shape-next--icon-button,
-            html body ytm-browse .yt-spec-button-shape-next--icon-only-default,
-            html body ytm-browse yt-lockup-metadata-view-model button-view-model button,
-            html body ytm-browse yt-lockup-metadata-view-model yt-button-view-model button,
-            html body ytm-browse ytm-video-with-context-renderer ytm-menu-renderer button,
-            html body ytm-browse ytm-compact-video-renderer ytm-menu-renderer button {
-                background-color: transparent !important;
-                background-image: none !important;
-                border: none !important;
-                box-shadow: none !important;
-            }
-            html body ytm-browse chip-shape button,
-            html body ytm-browse button.ytChipShapeButtonReset,
-            html body ytm-browse ytm-chip-cloud-chip-renderer .chip-container,
-            html body ytm-browse yt-chip-cloud-chip-renderer .chip-container {
-                background-color: $cardColor !important;
-                background-image: none !important;
-                color: #14141C !important;
-                border: 1px solid rgba(0,0,0,0.08) !important;
-            }
-            html body ytm-browse chip-shape button *,
-            html body ytm-browse button.ytChipShapeButtonReset *,
-            html body ytm-browse ytm-chip-cloud-chip-renderer .chip-container *,
-            html body ytm-browse yt-chip-cloud-chip-renderer .chip-container * {
-                color: #14141C !important;
-            }
-            html body ytm-browse chip-shape[aria-selected="true"] button,
-            html body ytm-browse button.ytChipShapeActive,
-            html body ytm-browse ytm-chip-cloud-chip-renderer[selected] .chip-container,
-            html body ytm-browse ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container,
-            html body ytm-browse yt-chip-cloud-chip-renderer[selected] .chip-container {
-                background-color: $accentHex !important;
-                border-color: transparent !important;
-                color: $onAccentHex !important;
-            }
-            html body ytm-browse chip-shape[aria-selected="true"] button *,
-            html body ytm-browse button.ytChipShapeActive *,
-            html body ytm-browse ytm-chip-cloud-chip-renderer[selected] .chip-container *,
-            html body ytm-browse ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
-            html body ytm-browse yt-chip-cloud-chip-renderer[selected] .chip-container * {
-                color: $onAccentHex !important;
-                fill: $onAccentHex !important;
-            }
-            html body button.mochi-vote-btn,
-            html body button.mochi-other-btn,
-            html body ytm-slim-video-action-bar-renderer button.mochi-vote-btn,
-            html body ytm-slim-video-action-bar-renderer button.mochi-other-btn {
-                background-color: rgba(0,0,0,0.06) !important;
-                background-image: none !important;
-                border: none !important;
-                color: #14141C !important;
-            }
-            html body button.mochi-vote-btn *,
-            html body button.mochi-other-btn * {
-                color: #14141C !important;
-            }
-            html body yt-thumbnail-view-model badge-shape,
-            html body yt-thumbnail-view-model badge-shape *,
-            html body yt-collection-thumbnail-view-model badge-shape,
-            html body yt-collection-thumbnail-view-model badge-shape *,
-            html body yt-collection-thumbnail-view-model *,
-            html body yt-thumbnail-bottom-overlay-view-model *,
-            html body yt-thumbnail-badge-view-model,
-            html body yt-thumbnail-badge-view-model *,
-            html body ytm-thumbnail-cover badge-shape,
-            html body ytm-thumbnail-cover badge-shape *,
-            html body .media-item-thumbnail-container badge-shape,
-            html body .media-item-thumbnail-container badge-shape *,
-            html body yt-thumbnail-view-model *, html body yt-thumbnail-view-model svg,
-            html body ytm-thumbnail-cover *, html body ytm-thumbnail-cover svg,
-            html body .media-item-thumbnail-container *,
-            html body ytm-thumbnail-overlay-time-status-renderer,
-            html body ytm-thumbnail-overlay-time-status-renderer *,
-            html body thumbnail-overlay-badge-view-model,
-            html body thumbnail-overlay-badge-view-model *,
-            html body yt-thumbnail-overlay-badge-view-model,
-            html body yt-thumbnail-overlay-badge-view-model *,
-            html body .yt-badge-shape--thumbnail-default,
-            html body .yt-badge-shape--thumbnail-default *,
-            html body .badge-shape-wiz--thumbnail-default,
-            html body .badge-shape-wiz--thumbnail-default *,
-            html body .yt-badge-shape--thumbnail-badge,
-            html body .yt-badge-shape--thumbnail-badge *,
-            html body .yt-badge-shape--overlay,
-            html body .yt-badge-shape--overlay *,
-            html body ytm-media-item-thumbnail-overlay *, html body ytm-media-item-thumbnail-overlay svg,
-            html body .ytm-inline-player-controls *, html body .ytm-inline-player-controls svg,
-            html body .inline-player-overlay *, html body .inline-player-overlay svg,
-            html body ytm-thumbnail-overlay-toggle-button-renderer *, html body ytm-thumbnail-overlay-toggle-button-renderer svg,
-            html body #player-container-id *, html body #player-container-id svg,
-            html body .player-container *, html body .player-container svg {
-                color: #FFFFFF !important;
-            }
-            html body .yt-badge-shape--thumbnail-default,
-            html body .badge-shape-wiz--thumbnail-default,
-            html body .yt-badge-shape--thumbnail-badge,
-            html body .yt-badge-shape--overlay,
-            html body ytm-thumbnail-overlay-time-status-renderer,
-            html body thumbnail-overlay-badge-view-model badge-shape,
-            html body yt-thumbnail-overlay-badge-view-model badge-shape,
-            html body yt-thumbnail-badge-view-model badge-shape {
-                background-color: rgba(0,0,0,0.78) !important;
-                color: #FFFFFF !important;
-            }
-            html body ytm-browse a yt-thumbnail-view-model *,
-            html body ytm-browse a yt-collection-thumbnail-view-model *,
-            html body ytm-browse a yt-thumbnail-overlay-badge-view-model *,
-            html body ytm-browse a thumbnail-overlay-badge-view-model *,
-            html body ytm-browse a yt-thumbnail-badge-view-model *,
-            html body ytm-browse a yt-thumbnail-bottom-overlay-view-model *,
-            html body ytm-browse a ytm-thumbnail-overlay-time-status-renderer,
-            html body ytm-browse a ytm-thumbnail-overlay-time-status-renderer *,
-            html body ytm-browse a badge-shape,
-            html body ytm-browse a badge-shape *,
-            html body ytm-browse a [class*="badge-shape"],
-            html body ytm-browse a [class*="badge-shape"] *,
-            html body ytm-browse a [class*="BadgeShape"],
-            html body ytm-browse a [class*="BadgeShape"] *,
-            html body ytm-search a yt-thumbnail-view-model *,
-            html body ytm-search a yt-collection-thumbnail-view-model *,
-            html body ytm-search a badge-shape *,
-            html body ytm-search a [class*="BadgeShape"] *,
-            html body ytm-watch a yt-thumbnail-view-model *,
-            html body ytm-watch a badge-shape *,
-            html body ytm-watch a [class*="BadgeShape"] *,
-            html body ytm-browse yt-thumbnail-view-model span,
-            html body ytm-browse yt-collection-thumbnail-view-model span,
-            html body ytm-browse ytm-thumbnail-overlay-time-status-renderer span,
-            html body ytm-browse thumbnail-overlay-badge-view-model span,
-            html body ytm-browse yt-thumbnail-overlay-badge-view-model span,
-            html body ytm-browse yt-thumbnail-badge-view-model span,
-            html body ytm-browse .yt-badge-shape__text,
-            html body ytm-search .yt-badge-shape__text,
-            html body ytm-watch .yt-badge-shape__text,
-            html body ytm-browse .badge-shape-wiz__text,
-            html body ytm-search .badge-shape-wiz__text,
-            html body ytm-watch .badge-shape-wiz__text,
-            html body ytm-browse [class*="BadgeShapeText"],
-            html body ytm-search [class*="BadgeShapeText"],
-            html body ytm-watch [class*="BadgeShapeText"] {
-                color: #FFFFFF !important;
-                fill: #FFFFFF !important;
-            }
-            html body :is(#mochi-boost, yt-collection-thumbnail-view-model, yt-thumbnail-view-model, ytm-thumbnail-cover, [class*="thumbnail-overlay"], [class*="ThumbnailOverlay"], [class*="thumbnail-container"], [class*="ThumbnailContainer"]) *:not(path) {
-                color: #FFFFFF !important;
-            }
-            html body :is(#mochi-boost#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, yt-list-item-view-model, tp-yt-paper-dialog, .mochi-light-sheet),
-            html body :is(#mochi-boost#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, yt-list-item-view-model, tp-yt-paper-dialog, .mochi-light-sheet) * {
-                color: #14141C !important;
-            }
-            html body :is(#mochi-boost#mochi-boost, .mochi-light-sheet, .mochi-sheet-part) {
-                background-color: $cardColor !important;
-                background-image: none !important;
-                border-color: transparent !important;
-                box-shadow: none !important;
-            }
-            html body :is(#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet) *,
-            html body :is(#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet) *::before,
-            html body :is(#mochi-boost, ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet) *::after {
-                border-top-color: transparent !important;
-                border-bottom-color: transparent !important;
-            }
-            html body .mochi-toggle-inv.mochi-toggle-inv {
-                filter: invert(1) !important;
-            }
-            html body :is(#mochi-boost#mochi-boost, .mochi-sheet-grab) {
-                background-color: rgba(0,0,0,0.22) !important;
-            }
-            html body .mochi-lightened.mochi-lightened.mochi-lightened {
-                background-color: $bgColor !important;
-                background-image: none !important;
-                color: #14141C !important;
-            }
-            html body .mochi-lightened-card.mochi-lightened-card.mochi-lightened-card {
-                background-color: $cardColor !important;
-                background-image: none !important;
-                border: 1px solid rgba(0,0,0,0.10) !important;
-                color: #14141C !important;
-            }
-            html body ytm-reel-player-overlay-renderer yt-subscribe-button-view-model button,
-            html body ytm-reel-player-overlay-renderer yt-subscribe-button-view-model button * {
-                color: #14141C !important;
-            }
-            html body #player-container-id .yt-spec-button-shape-next--filled,
-            html body #player-container-id .yt-spec-button-shape-next--filled * {
-                color: #14141C !important;
-            }
-            html body #player-container-id .yt-spec-button-shape-next--tonal,
-            html body #player-container-id .yt-spec-button-shape-next--tonal *,
-            html body #player-container-id .player-controls-overlay *,
-            html body #player-container-id .ytp-chrome-bottom *,
-            html body #player-container-id .ytp-chrome-top *,
-            html body #player-container-id .icon-button,
-            html body #player-container-id .icon-button * {
-                color: #FFFFFF !important;
-            }
-            html body ytm-browse [role="tab"],
-            html body ytm-browse [role="tab"] *,
-            html body yt-tab-shape,
-            html body yt-tab-shape *,
-            html body .yt-tab-shape-wiz__tab,
-            html body .yt-tab-shape-wiz__tab * {
-                color: #5E5E70 !important;
-                opacity: 1 !important;
-            }
-            html body ytm-browse [role="tab"][aria-selected="true"],
-            html body ytm-browse [role="tab"][aria-selected="true"] *,
-            html body yt-tab-shape[aria-selected="true"],
-            html body yt-tab-shape[aria-selected="true"] *,
-            html body .yt-tab-shape-wiz__tab--tab-selected,
-            html body .yt-tab-shape-wiz__tab--tab-selected * {
-                color: #14141C !important;
-                font-weight: 700 !important;
-                opacity: 1 !important;
-            }
-            html body .yt-tab-shape-wiz__tab-bar--tab-bar-selected,
-            html body .ytTabGroupShapeSlider,
-            html body yt-tab-group-shape [class*="slider"],
-            html body yt-tab-group-shape [class*="tab-bar--selected"] {
-                background-color: $accentHex !important;
-                border-color: $accentHex !important;
-            }
-            html body .yt-spec-avatar-shape__live-badge,
-            html body .yt-spec-avatar-shape__live-badge *,
-            html body [class*="badge-shape--live"],
-            html body [class*="badge-shape--live"] *,
-            html body [class*="live-badge"],
-            html body [class*="live-badge"] *,
-            html body .badge-style-type-live-now,
-            html body .badge-style-type-live-now * {
-                color: #FFFFFF !important;
-                fill: #FFFFFF !important;
-            }
-            html body ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
-            html body ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
-            html body chip-shape[aria-selected="true"] button *,
-            html body button.ytChipShapeActive * {
-                color: $onAccentHex !important;
-                fill: $onAccentHex !important;
-            }
-            """.trimIndent()
-        } else {
-            ""
-        }
-
-        // YouTube đang chuyển sang bộ biến màu --yt-sys-color-baseline--*. Ghi đè cả bộ mới
-        // để các thành phần mới không giữ bảng màu tối khi app ở giao diện sáng.
-        val lightVarsRule = if (isLight) {
-            """
-            :root, html, body, ytm-app, [dark], [darker-dark-theme] {
-                --yt-sys-color-baseline--base-background: $bgColor !important;
-                --yt-sys-color-baseline--raised-background: $cardColor !important;
-                --yt-sys-color-baseline--menu-background: $cardColor !important;
-                --yt-sys-color-baseline--additive-background: $subtleLayerHex !important;
-                --yt-sys-color-baseline--text-primary: $primaryTextHex !important;
-                --yt-sys-color-baseline--text-secondary: $secondaryTextHex !important;
-                --yt-sys-color-baseline--outline: $outlineHex !important;
-            }
-            """.trimIndent()
-        } else {
-            ""
-        }
-
         val shortsRule = if (hideShorts) {
             """
             ytm-reel-shelf-renderer,
@@ -741,30 +161,9 @@ object AdBlockScripts {
                     .ytm-cinematic-container {
                         display: none !important;
                     }
-                    :root, html, html[dark], body, ytm-app, ytm-watch {
+                    :root {
                         --ytm-mobile-topbar-height: 0px !important;
-                        color-scheme: $colorScheme !important;
-                        --yt-spec-base-background: $bgColor !important;
-                        --yt-spec-raised-background: $cardColor !important;
-                        --yt-spec-menu-background: $cardColor !important;
-                        --yt-spec-general-background-a: $bgColor !important;
-                        --yt-spec-general-background-b: $cardColor !important;
-                        --yt-spec-text-primary: $primaryTextHex !important;
-                        --yt-spec-text-secondary: $secondaryTextHex !important;
-                        --yt-spec-icon-active-other: $primaryTextHex !important;
-                        --yt-spec-icon-inactive: $secondaryTextHex !important;
-                        --yt-spec-brand-icon-inactive: $secondaryTextHex !important;
-                        --yt-spec-badge-chip-background: $subtleLayerHex !important;
-                        --yt-spec-10-percent-layer: $subtleLayerHex !important;
-                        --yt-spec-outline: $outlineHex !important;
-                    }
-                    html, body, ytm-app, #app, .page-container,
-                    ytm-watch, ytm-browse, ytm-search,
-                    ytm-section-list-renderer, ytm-item-section-renderer,
-                    ytm-single-column-watch-next-results-renderer,
-                    ytm-engagement-panel, ytm-engagement-panel-section-list-renderer,
-                    .engagement-panel-container {
-                        background-color: $bgColor !important;
+                        color-scheme: $colorScheme;
                     }
                     html, body {
                         overscroll-behavior-y: contain !important;
@@ -792,7 +191,6 @@ object AdBlockScripts {
                         padding-left: 0 !important;
                         padding-right: 0 !important;
                         box-sizing: border-box !important;
-                        background-color: $bgColor !important;
                         border-bottom: none !important;
                     }
                     ytm-related-chip-cloud-renderer,
@@ -802,7 +200,6 @@ object AdBlockScripts {
                         position: static !important;
                         top: auto !important;
                         z-index: auto !important;
-                        background-color: $bgColor !important;
                         border-bottom: none !important;
                     }
                     .chip-bar-container,
@@ -818,10 +215,7 @@ object AdBlockScripts {
                         border-bottom: none !important;
                     }
                     ytm-feed-filter-chip-bar-renderer::before,
-                    ytm-feed-filter-chip-bar-renderer::after,
-                    ytm-feed-filter-chip-bar-renderer [class*="fade"],
-                    ytm-feed-filter-chip-bar-renderer [class*="scrim"],
-                    ytm-feed-filter-chip-bar-renderer [class*="gradient"] {
+                    ytm-feed-filter-chip-bar-renderer::after {
                         display: none !important;
                         background: transparent !important;
                     }
@@ -832,46 +226,6 @@ object AdBlockScripts {
                     ytm-feed-filter-chip-bar-renderer + ytm-section-list-renderer {
                         margin-top: 0 !important;
                         padding-top: 0 !important;
-                    }
-                    ytm-chip-cloud-chip-renderer .chip-container,
-                    chip-shape button {
-                        border-radius: 999px !important;
-                        background-color: $cardColor !important;
-                        color: $chipTextColor !important;
-                        border: 1px solid $borderColor !important;
-                    }
-                    ytm-chip-cloud-chip-renderer .chip-container *,
-                    chip-shape button * {
-                        color: $chipTextColor !important;
-                    }
-                    ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container,
-                    ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container,
-                    chip-shape[aria-selected="true"] button,
-                    button.ytChipShapeActive {
-                        background-color: $accentHex !important;
-                        color: $onAccentHex !important;
-                        border-color: transparent !important;
-                    }
-                    ytm-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"][selected] .chip-container *,
-                    ytm-chip-cloud-chip-renderer[aria-selected="true"] .chip-container *,
-                    chip-shape[aria-selected="true"] button *,
-                    button.ytChipShapeActive * {
-                        color: $onAccentHex !important;
-                    }
-                    ytm-video-with-context-renderer .media-item-thumbnail-container,
-                    ytm-video-with-context-renderer ytm-thumbnail-cover,
-                    ytm-rich-item-renderer .media-item-thumbnail-container,
-                    ytm-compact-video-renderer .compact-media-item-image {
-                        border-radius: 14px !important;
-                        overflow: hidden !important;
-                    }
-                    ytm-video-with-context-renderer .media-item-thumbnail-container {
-                        margin: 0 10px !important;
-                    }
-                    ytm-comments-entry-point-header-renderer, .comment-teaser-card {
-                        background-color: $cardColor !important;
-                        border: 1px solid $borderColor !important;
-                        border-radius: 16px !important;
                     }
                     .ytp-play-progress,
                     .ytp-swatch-background-color {
@@ -1103,27 +457,17 @@ object AdBlockScripts {
                         font-weight: 700 !important;
                         flex-shrink: 0 !important;
                     }
-                    $lightVarsRule
-                    $lightForceRules
                     html body .mochi-owner-pill {
                         width: auto !important;
                         max-width: 100% !important;
                         white-space: nowrap !important;
                     }
-                    html body :is(#mochi-boost#mochi-boost, .mochi-owner-pill)::after {
+                    html body .mochi-owner-pill.mochi-owner-pill::after {
                         content: attr(data-mochi-name) !important;
                         color: #FFFFFF !important;
                         font-size: 12px !important;
                         font-weight: 500 !important;
                         line-height: 16px !important;
-                    }
-                    html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear,
-                    html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear::before,
-                    html body .mochi-menu-clear.mochi-menu-clear.mochi-menu-clear.mochi-menu-clear::after {
-                        background-color: transparent !important;
-                        background-image: none !important;
-                        border-color: transparent !important;
-                        box-shadow: none !important;
                     }
                     ::-webkit-scrollbar { display: none !important; }
                     $adRule
@@ -1167,6 +511,17 @@ object AdBlockScripts {
                         return p.indexOf('/@') === 0 || p.indexOf('/channel/') === 0 || p.indexOf('/c/') === 0 || p.indexOf('/user/') === 0 || p.indexOf('/results') === 0 || p.indexOf('/feed/') === 0 || p.indexOf('/playlist') === 0 || p.indexOf('/shorts') === 0;
                     } catch (e) { return false; }
                 };
+                // Nhớ vị trí đang xem trước khi trang xem bị chuyển hướng, để quay lại phát tiếp đúng chỗ
+                var rememberPosition = function() {
+                    try {
+                        var vid = new URL(location.href).searchParams.get('v');
+                        var v = document.querySelector('video');
+                        if (vid && v && v.currentTime > 5) {
+                            window.__mochiResume = { vid: vid, t: v.currentTime, at: Date.now() };
+                            window.__mochiReadySentFor = '';
+                        }
+                    } catch (e) {}
+                };
                 var rawPush = history.pushState;
                 history.pushState = function() {
                     var target = arguments.length >= 3 ? arguments[2] : '';
@@ -1174,6 +529,7 @@ object AdBlockScripts {
                         try {
                             var absUrl = new URL(String(target), location.href).href;
                             if (window.MochiBridge && window.MochiBridge.onPlayerEscapedToBrowse) {
+                                rememberPosition();
                                 var r0 = rawPush.apply(this, arguments);
                                 window.MochiBridge.onPlayerEscapedToBrowse(absUrl);
                                 return r0;
@@ -1191,6 +547,7 @@ object AdBlockScripts {
                         try {
                             var absUrl = new URL(String(target), location.href).href;
                             if (window.MochiBridge && window.MochiBridge.onPlayerEscapedToBrowse) {
+                                rememberPosition();
                                 var r1 = rawReplace.apply(this, arguments);
                                 window.MochiBridge.onPlayerEscapedToBrowse(absUrl);
                                 return r1;
@@ -1281,149 +638,11 @@ object AdBlockScripts {
                     }
                     chipBar.__mochiGapDoneFor = location.href;
                 };
-                // Xóa ô nền phía sau nút 3 chấm / nút chỉ có icon trong danh sách video.
-                var menuSkip = 'chip-shape, ytm-chip-cloud-chip-renderer, [class*="chip-bar"], [class*="thumbnail" i], yt-thumbnail-view-model, ytm-engagement-panel, ytm-engagement-panel-section-list-renderer, #player-container-id, ytm-slim-video-action-bar-renderer, .mochi-watch-action-row';
-                var clearMenuBoxes = function() {
-                    var btns = document.querySelectorAll(':is(ytm-browse, ytm-search, ytm-item-section-renderer) button:not([data-mochi-mb])');
-                    var marks = [], clears = [];
-                    for (var i = 0; i < btns.length; i++) {
-                        var b = btns[i];
-                        if (b.offsetWidth === 0) continue;
-                        marks.push(b);
-                        if (b.closest(menuSkip)) continue;
-                        var el = b;
-                        for (var d = 0; d < 4 && el && el !== document.body; d++) {
-                            if (el.offsetWidth > 64 || (el.textContent || '').trim() !== '' || el.querySelector('img')) break;
-                            clears.push(el);
-                            el = el.parentElement;
-                        }
-                    }
-                    for (var m = 0; m < marks.length; m++) marks[m].setAttribute('data-mochi-mb', '1');
-                    for (var c = 0; c < clears.length; c++) clears[c].classList.add('mochi-menu-clear');
-                };
-
-                // Giao diện sáng: dò các mảng nền tối còn sót theo lưới điểm trên màn hình.
-                // Mỗi phần tử chỉ tính style một lần cho đến khi class của nó thay đổi.
-                var surfaceSeen = new WeakMap();
-                var lastSurfaceScan = 0;
-                var surfaceSkip = '#player-container-id, .player-container, #movie_player, [class*="thumbnail" i], yt-thumbnail-view-model, yt-collection-thumbnail-view-model, ytm-thumbnail-cover, [class*="badge" i], [class*="reel" i], [class*="shorts" i], [class*="toast" i], [class*="snackbar" i]';
-                var surfaceSelfSkip = 'html, body, img, video, canvas, iframe, svg, svg *, [class*="scrim" i], [class*="backdrop" i], [class*="overlay" i]';
-                var isDarkNeutral = function(color) {
-                    var m = /rgba?\(([^)]+)\)/.exec(color || '');
-                    if (!m) return false;
-                    var p = m[1].split(/[\s,\/]+/).map(parseFloat);
-                    var a = p.length > 3 ? p[3] : 1;
-                    var hi = Math.max(p[0], p[1], p[2]), lo = Math.min(p[0], p[1], p[2]);
-                    return a > 0.6 && hi <= 64 && hi - lo <= 14;
-                };
-                var lightenDarkSurfaces = function(force) {
-                    var cfg = window.__mochiCfg;
-                    if (!cfg || !cfg.light || document.fullscreenElement) return;
-                    if (window.__mochiInMini || location.pathname.indexOf('/shorts') === 0) return;
-                    var now = Date.now();
-                    if (!force && now - lastSurfaceScan < 700) return;
-                    lastSurfaceScan = now;
-                    var vw = window.innerWidth, vh = window.innerHeight, found = [];
-                    var xs = [0.08, 0.5, 0.94];
-                    for (var y = 12; y < vh; y += 36) {
-                        for (var xi = 0; xi < xs.length; xi++) {
-                            var stack = document.elementsFromPoint(vw * xs[xi], y);
-                            for (var i = 0; i < stack.length; i++) {
-                                var el = stack[i];
-                                var key = el.getAttribute('class') || '';
-                                if (surfaceSeen.get(el) === key) continue;
-                                surfaceSeen.set(el, key);
-                                if (el.matches(surfaceSelfSkip) || el.closest(surfaceSkip)) continue;
-                                var cs = getComputedStyle(el);
-                                var bigDark = isDarkNeutral(cs.backgroundColor) && el.offsetWidth >= vw * 0.4 && el.offsetHeight >= 28;
-                                var darkFade = cs.backgroundImage.indexOf('gradient') !== -1 && isDarkNeutral(cs.backgroundImage);
-                                if (bigDark || darkFade) found.push([el, bigDark && parseFloat(cs.borderTopLeftRadius) >= 12]);
-                            }
-                        }
-                    }
-                    for (var f = 0; f < found.length; f++) {
-                        found[f][0].classList.add(found[f][1] ? 'mochi-lightened-card' : 'mochi-lightened');
-                    }
-                };
-
-                // Bảng cài đặt / bảng chọn ở giao diện sáng. YouTube có thể vẽ bảng bằng bảng màu tối
-                // (nhất là khi toàn màn hình), nên chuẩn hóa nền, viền, công tắc theo màu thực tế.
-                var sheetTags = 'ytm-bottom-sheet-renderer, bottom-sheet-layout, .bottom-sheet-container, yt-sheet-view-model, yt-contextual-sheet-layout, yt-list-view-model, .mochi-light-sheet';
                 var tone = function(color) {
                     var m = /rgba?\(([^)]+)\)/.exec(color || '');
                     if (!m) return null;
                     var p = m[1].split(/[\s,\/]+/).map(parseFloat);
-                    var hi = Math.max(p[0], p[1], p[2]), lo = Math.min(p[0], p[1], p[2]);
-                    return { a: p.length > 3 ? p[3] : 1, hi: hi, lo: lo, gray: hi - lo <= 14 };
-                };
-                var isDarkKnob = function(cs, w) {
-                    var t = tone(cs.backgroundColor);
-                    return !!t && t.a > 0.8 && t.gray && t.hi <= 45 && w >= 10 && w <= 30 && (parseFloat(cs.borderTopLeftRadius) || 0) > 0;
-                };
-                var hasDarkKnob = function(el) {
-                    var kids = el.querySelectorAll('*');
-                    for (var i = 0; i < kids.length && i < 12; i++) {
-                        var r = kids[i].getBoundingClientRect(), kc = getComputedStyle(kids[i]);
-                        if (Math.abs(r.width - r.height) <= 3 && isDarkKnob(kc, r.width)) return true;
-                        if (kids[i].tagName.toLowerCase() === 'circle') {
-                            var ft = tone(kc.fill);
-                            if (ft && ft.gray && ft.hi <= 45 && r.width >= 10) return true;
-                        }
-                    }
-                    var nodes = [el].concat(Array.prototype.slice.call(kids, 0, 6));
-                    for (var n = 0; n < nodes.length; n++) {
-                        var pseudo = ['::before', '::after'];
-                        for (var q = 0; q < 2; q++) {
-                            var pc = getComputedStyle(nodes[n], pseudo[q]);
-                            if (pc.content !== 'none' && isDarkKnob(pc, parseFloat(pc.width) || 0)) return true;
-                        }
-                    }
-                    return false;
-                };
-                var fixSheets = function() {
-                    var cfg = window.__mochiCfg;
-                    if (!cfg || !cfg.light || window.__mochiInMini) return;
-                    var vw = window.innerWidth, vh = window.innerHeight;
-                    var root = window.__mochiIsPlayer ? (document.fullscreenElement || document.getElementById('player-container-id')) : null;
-                    if (root) {
-                        [0.4, 0.6, 0.8, 0.92].forEach(function(fy) {
-                            document.elementsFromPoint(vw * 0.5, vh * fy).forEach(function(el) {
-                                if (!root.contains(el) || el === root || el.closest('.mochi-light-sheet') || el.matches('img, video, canvas, svg, svg *, #movie_player, .html5-video-player')) return;
-                                if (el.offsetWidth < vw * 0.3 || el.offsetHeight < 60 || el.querySelector('video') || !(el.textContent || '').trim()) return;
-                                var t = tone(getComputedStyle(el).backgroundColor);
-                                if (t && t.a > 0.9 && t.gray && (t.lo >= 225 || (t.hi >= 24 && t.hi <= 70))) el.classList.add('mochi-light-sheet');
-                            });
-                        });
-                    }
-                    var list = document.querySelectorAll(sheetTags);
-                    for (var s = 0; s < list.length; s++) {
-                        var sheet = list[s], sw = sheet.offsetWidth;
-                        if (!sw || sheet.offsetHeight < 40 || (sheet.parentElement && sheet.parentElement.closest(sheetTags))) continue;
-                        var up = sheet.parentElement;
-                        for (var d = 0; d < 3 && up && up !== document.body && up !== root; d++, up = up.parentElement) {
-                            if (Math.abs(up.offsetWidth - sw) > 24 || up.querySelector('video')) break;
-                            var ut = tone(getComputedStyle(up).backgroundColor);
-                            if (ut && ut.a > 0.9 && ut.gray && ut.hi <= 70) up.classList.add('mochi-sheet-part');
-                        }
-                        var all = sheet.querySelectorAll('*'), parts = [], grabs = [], toggles = [];
-                        for (var i = 0; i < all.length && i < 700; i++) {
-                            var el = all[i], w = el.offsetWidth, h = el.offsetHeight;
-                            if (!w || !h) continue;
-                            if (w >= 28 && w <= 64 && h >= 14 && h <= 36 && w > h * 1.3 && !(el.textContent || '').trim()) {
-                                if (!(toggles.length && toggles[toggles.length - 1][0].contains(el))) toggles.push([el, hasDarkKnob(el)]);
-                                continue;
-                            }
-                            var isGrab = h <= 6 && w >= 24 && w <= 64;
-                            if (!isGrab && w < sw * 0.5) continue;
-                            var t = tone(getComputedStyle(el).backgroundColor);
-                            if (!t || t.a === 0 || !t.gray) continue;
-                            if (isGrab) grabs.push(el);
-                            else if (t.a > 0.9 && t.hi <= 70) parts.push(el);
-                        }
-                        parts.forEach(function(e) { e.classList.add('mochi-sheet-part'); });
-                        grabs.forEach(function(e) { e.classList.add('mochi-sheet-grab'); });
-                        toggles.forEach(function(p) { p[0].classList.toggle('mochi-toggle-inv', p[1]); });
-                    }
+                    return { a: p.length > 3 ? p[3] : 1 };
                 };
 
                 // Kênh không có tên dạng @ (vd. /c/TenKenh): YouTube trả về tên rỗng trong bình luận,
@@ -1439,9 +658,8 @@ object AdBlockScripts {
                     var nameEl = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer h3');
                     return nameEl ? (nameEl.textContent || '').trim() : '';
                 };
-                var heartRe = /(thả tim|trái tim|loved by|hearted by|하트)/i;
                 var fixComments = function() {
-                    if (!window.__mochiIsPlayer) return;
+                    if (!window.__mochiIsPlayer || !document.querySelector('ytm-comment-thread-renderer, ytm-comment-renderer, ytm-engagement-panel-section-list-renderer')) return;
                     var btns = document.querySelectorAll('button[aria-label]:not([data-mochi-cm])');
                     var name = null;
                     for (var i = 0; i < btns.length; i++) {
@@ -1449,12 +667,6 @@ object AdBlockScripts {
                         if (b.offsetHeight < 60) continue;
                         var label = b.getAttribute('aria-label') || '';
                         var needName = label.charAt(0) !== '@', done = true;
-                        if (heartRe.test(label)) {
-                            var im = b.querySelector('img');
-                            for (var h = im && im.parentElement, d = 0; h && h !== b && d < 5 && h.offsetWidth <= 56; d++, h = h.parentElement) {
-                                if (h.querySelector('svg')) { h.classList.add('mochi-heart'); break; }
-                            }
-                        }
                         if (needName) {
                             var nodes = b.querySelectorAll('*'), pill = null;
                             for (var n = 0; n < nodes.length && n < 60; n++) {
@@ -1484,11 +696,6 @@ object AdBlockScripts {
                         if (done) b.setAttribute('data-mochi-cm', '1');
                     }
                 };
-                document.addEventListener('click', function() {
-                    setTimeout(fixSheets, 60);
-                    setTimeout(fixSheets, 350);
-                }, true);
-
                 // YouTube có thể tự gắn lại thuộc tính dark sau khi khởi động xong.
                 try {
                     var darkResets = 0;
@@ -1566,9 +773,6 @@ object AdBlockScripts {
                             }
                             if (!window.__mochiInBg && !window.__mochiInPip) {
                                 fixChipGap();
-                                clearMenuBoxes();
-                                lightenDarkSurfaces(false);
-                                fixSheets();
                                 fixComments();
                             }
                         }, 120);
@@ -1609,9 +813,6 @@ object AdBlockScripts {
                         }
                     }
                     fixChipGap();
-                    clearMenuBoxes();
-                    lightenDarkSurfaces(true);
-                    fixSheets();
                     fixComments();
                 };
 
